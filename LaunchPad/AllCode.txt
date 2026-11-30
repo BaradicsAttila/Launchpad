@@ -17,8 +17,11 @@
 
 using System;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Windows;
+using System.Windows.Threading;
 using LaunchPad;
 using LaunchPad.Services;
 using LaunchPad.View;
@@ -29,8 +32,11 @@ namespace LaunchPad
 {
     public partial class App : Application
     {
-        private ServiceProvider _serviceProvider;
-        public static ServiceProvider ServiceProvider { get; private set; }
+        private ServiceProvider? _serviceProvider;
+        public static ServiceProvider ServiceProvider { get; private set; } = null!;
+
+        // Statikus mező: a mutex élete az app élete (a GC nem szedheti össze).
+        private static Mutex? _singleInstanceMutex;
 
         protected override async void OnStartup(StartupEventArgs e)
         {
@@ -42,6 +48,38 @@ namespace LaunchPad
             // (ShutdownMode.OnLastWindowClose) ez azonnali kilepest okozna.
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+            // Egyszerre csak egy példány futhat: két példány egymás Games.json-ját
+            // (és a session-adatokat) írná felül.
+            _singleInstanceMutex = new Mutex(initiallyOwned: true, @"Local\LaunchPad.SingleInstance", out bool createdNew);
+            if (!createdNew)
+            {
+                Shutdown();
+                return;
+            }
+
+            DispatcherUnhandledException += OnDispatcherUnhandledException;
+
+            // Az async void metódusban elszálló kivétel különben "némán" megölné az appot,
+            // vagy félig elindulva, láthatatlan ablakokkal, zombi processzként maradna
+            // (ShutdownMode.OnExplicitShutdown miatt).
+            try
+            {
+                await StartAsync();
+            }
+            catch (Exception ex)
+            {
+                LogError("Indítási hiba", ex);
+                MessageBox.Show(
+                    $"A LaunchPad indítása sikertelen:\n{ex.Message}",
+                    "LaunchPad",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+                Shutdown();
+            }
+        }
+
+        private async System.Threading.Tasks.Task StartAsync()
+        {
             var services = new ServiceCollection();
 
             services.AddSingleton<GameStorage>();
@@ -64,57 +102,72 @@ namespace LaunchPad
             var settingsService = _serviceProvider.GetRequiredService<SettingsService>();
             var gameService = _serviceProvider.GetRequiredService<GameService>();
 
-            bool isFirstRun = gameService.Games.Count == 0;
+            // Az "első indítás" a beállításokban is nyilván van tartva: ha az első scan nem talál
+            // semmit, a custom mappák ablak akkor sem jön fel minden indításkor újra.
+            bool isFirstRun = !settingsService.Current.FirstRunCompleted && gameService.Games.Count == 0;
 
             var progressWindow = new ScanProgressWindow();
             progressWindow.Show();
 
-            // A gyors scannerek MINDIG lefutnak, minden inditaskor.
-            await gameService.ScanAndMergeAsync(progressWindow);
-
-            // Eltunt jatekok jelolese - olcso, csak File.Exists ellenorzes.
-            gameService.MarkMissingGamesAsDeleted();
-
-            if (isFirstRun)
+            try
             {
-                progressWindow.Hide();
+                // A gyors scannerek MINDIG lefutnak, minden inditaskor.
+                await gameService.ScanAndMergeAsync(progressWindow);
 
-                var setupWindow = new CustomFolders();
-                var result = setupWindow.ShowDialog();
+                // Eltunt jatekok jelolese - olcso, csak File.Exists ellenorzes.
+                gameService.MarkMissingGamesAsDeleted();
 
-                if (result == true && setupWindow.WantsScan && setupWindow.SelectedFolders.Count > 0)
+                if (isFirstRun)
                 {
-                    var folders = setupWindow.SelectedFolders.ToList();
+                    progressWindow.Hide();
 
-                    settingsService.Current.CustomGameFolders = folders;
-                    foreach (var folder in folders)
-                        settingsService.Current.CustomFolderLastScanUtc[folder] = DateTime.UtcNow;
+                    var setupWindow = new CustomFolders();
+                    var result = setupWindow.ShowDialog();
+
+                    settingsService.Current.FirstRunCompleted = true;
                     settingsService.Save();
 
-                    progressWindow.Show();
-                    await gameService.DeepScanAndMergeAsync(folders, progressWindow);
-                }
-            }
-            else if (settingsService.Current.CustomGameFolders.Count > 0)
-            {
-                // Nem elso inditas: a mar megadott custom foldereket NEM
-                // scanneljuk ujra automatikusan - csak ha valtozast jeleznek.
-                var changedFolders = gameService.GetChangedCustomFolders(
-                    settingsService.Current.CustomGameFolders,
-                    settingsService.Current.CustomFolderLastScanUtc);
+                    if (result == true && setupWindow.WantsScan && setupWindow.SelectedFolders.Count > 0)
+                    {
+                        var folders = setupWindow.SelectedFolders.ToList();
 
-                if (changedFolders.Count > 0)
+                        settingsService.Current.CustomGameFolders = folders;
+                        foreach (var folder in folders)
+                            settingsService.Current.CustomFolderLastScanUtc[folder] = DateTime.UtcNow;
+                        settingsService.Save();
+
+                        progressWindow.Show();
+                        await gameService.DeepScanAndMergeAsync(folders, progressWindow);
+                    }
+                }
+                else if (settingsService.Current.CustomGameFolders.Count > 0)
                 {
-                    progressWindow.Show();
-                    await gameService.DeepScanAndMergeAsync(changedFolders, progressWindow);
+                    // Nem elso inditas: a mar megadott custom foldereket NEM
+                    // scanneljuk ujra automatikusan - csak ha valtozast jeleznek.
+                    var changedFolders = gameService.GetChangedCustomFolders(
+                        settingsService.Current.CustomGameFolders,
+                        settingsService.Current.CustomFolderLastScanUtc);
 
-                    foreach (var folder in changedFolders)
-                        settingsService.Current.CustomFolderLastScanUtc[folder] = DateTime.UtcNow;
-                    settingsService.Save();
+                    if (changedFolders.Count > 0)
+                    {
+                        progressWindow.Show();
+                        await gameService.DeepScanAndMergeAsync(changedFolders, progressWindow);
+
+                        foreach (var folder in changedFolders)
+                            settingsService.Current.CustomFolderLastScanUtc[folder] = DateTime.UtcNow;
+                        settingsService.Save();
+                    }
                 }
             }
+            finally
+            {
+                // Hiba esetén sem maradhat a haladásjelző ablak nyitva.
+                progressWindow.Close();
+            }
 
-            progressWindow.Close();
+            // A régi mentésekben maradt duplikátumok (ugyanaz az exe két néven) összevonása.
+            // A monitor és a watcher indítása ELŐTT, hogy már az egyesített listát figyeljék.
+            gameService.RemoveDuplicateGames();
 
             var installWatcher = _serviceProvider.GetRequiredService<GameInstallWatcher>();
             installWatcher.Start();
@@ -132,40 +185,67 @@ namespace LaunchPad
             ShutdownMode = ShutdownMode.OnMainWindowClose;
         }
 
+        private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
+        {
+            // Egy UI-eseménykezelő hibája ne vigye el az egész appot (és a futó session-adatokat).
+            LogError("Kezeletlen UI hiba", e.Exception);
+            e.Handled = true;
+        }
+
+        private static void LogError(string title, Exception ex)
+        {
+            Debug.WriteLine($"[App] {title}: {ex}");
+            try
+            {
+                var folder = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "LaunchPad");
+                Directory.CreateDirectory(folder);
+                File.AppendAllText(
+                    Path.Combine(folder, "error.log"),
+                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {title}{Environment.NewLine}{ex}{Environment.NewLine}{Environment.NewLine}");
+            }
+            catch { }
+        }
+
         protected override void OnExit(ExitEventArgs e)
         {
-            // Minden lépés külön védve van, hogy egy hiba ne akadályozza a többi mentését.
-
-            // 1) Session-figyelés leállítása. NEM zárja le a futó játék sessionjét (a játék az app
-            //    bezárása után is futhat), csak előre tolja az EndedAt-et; a nem futókat lezárja.
-            try
+            // Ha a második példány lépett ki, vagy az indítás hamar elhasalt, nincs mit menteni.
+            if (_serviceProvider != null)
             {
-                _serviceProvider.GetRequiredService<GameProcessMonitor>().StopAndPersist();
-            }
-            catch (Exception ex) { Debug.WriteLine($"[OnExit] Monitor: {ex.Message}"); }
+                // Minden lépés külön védve van, hogy egy hiba ne akadályozza a többi mentését.
 
-            // 2) Játékok mentése
-            try
-            {
-                var gameService = _serviceProvider.GetRequiredService<GameService>();
-                gameService.Save();
-                gameService.Dispose();
-            }
-            catch (Exception ex) { Debug.WriteLine($"[OnExit] GameService: {ex.Message}"); }
+                // 1) Session-figyelés leállítása. NEM zárja le a futó játék sessionjét (a játék az app
+                //    bezárása után is futhat), csak előre tolja az EndedAt-et; a nem futókat lezárja.
+                try
+                {
+                    _serviceProvider.GetRequiredService<GameProcessMonitor>().StopAndPersist();
+                }
+                catch (Exception ex) { Debug.WriteLine($"[OnExit] Monitor: {ex.Message}"); }
 
-            // 3) Beállítások mentése
-            try
-            {
-                _serviceProvider.GetRequiredService<SettingsService>().Save();
-            }
-            catch (Exception ex) { Debug.WriteLine($"[OnExit] Settings: {ex.Message}"); }
+                // 2) Játékok mentése
+                try
+                {
+                    var gameService = _serviceProvider.GetRequiredService<GameService>();
+                    gameService.Save();
+                    gameService.Dispose();
+                }
+                catch (Exception ex) { Debug.WriteLine($"[OnExit] GameService: {ex.Message}"); }
 
-            // 4) Watcherek felszabadítása
-            try
-            {
-                _serviceProvider.GetRequiredService<GameInstallWatcher>().Dispose();
+                // 3) Beállítások mentése
+                try
+                {
+                    _serviceProvider.GetRequiredService<SettingsService>().Save();
+                }
+                catch (Exception ex) { Debug.WriteLine($"[OnExit] Settings: {ex.Message}"); }
+
+                // 4) Watcherek felszabadítása
+                try
+                {
+                    _serviceProvider.GetRequiredService<GameInstallWatcher>().Dispose();
+                }
+                catch (Exception ex) { Debug.WriteLine($"[OnExit] Watcher: {ex.Message}"); }
             }
-            catch (Exception ex) { Debug.WriteLine($"[OnExit] Watcher: {ex.Message}"); }
 
             base.OnExit(e);
         }
@@ -188,6 +268,7 @@ using System.Windows;
 
 
 ===== Helpers\IconHelper.cs =====
+
 
 using System;
 using System.IO;
@@ -250,10 +331,11 @@ namespace LaunchPad.Helpers
 		private static ImageSource? GetShellIcon(string exePath, int size)
 		{
 			IntPtr hBitmap = IntPtr.Zero;
+			IShellItemImageFactory? factory = null;
 			try
 			{
 				var iid = IID_ShellItemImageFactory;
-				SHCreateItemFromParsingName(exePath, IntPtr.Zero, ref iid, out var factory);
+				SHCreateItemFromParsingName(exePath, IntPtr.Zero, ref iid, out factory);
 
 				int hr = factory.GetImage(new SIZE(size, size),
 										  SIIGBF.IconOnly | SIIGBF.BiggerSizeOk,
@@ -278,6 +360,7 @@ namespace LaunchPad.Helpers
 			finally
 			{
 				if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap);
+				if (factory != null) Marshal.ReleaseComObject(factory);
 			}
 		}
 
@@ -299,15 +382,45 @@ namespace LaunchPad.Helpers
 	}
 }
 
+
+
 ===== Helpers\PathHelper.cs =====
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace LaunchPad.Helpers
 {
 	public static class PathHelper
 	{
+		// Ezek soha nem lehetnek egy játék InstallRoot-ja: alattuk a rendszer / más programok
+		// állandóan futó processzei is vannak, így a játék "sosem állna le".
+		private static readonly HashSet<string> TooBroadRoots = BuildTooBroadRoots();
+
+		private static HashSet<string> BuildTooBroadRoots()
+		{
+			var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+			void Add(string? path)
+			{
+				var normalized = NormalizeDirectory(path);
+				if (normalized != null) set.Add(normalized);
+			}
+
+			Add(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+			Add(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
+			Add(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86));
+			Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)); // C:\ProgramData
+
+			var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+			Add(profile);                                                                    // C:\Users\<nev>
+			if (!string.IsNullOrEmpty(profile))
+				Add(Path.GetDirectoryName(profile.TrimEnd(Path.DirectorySeparatorChar)));  // C:\Users
+
+			return set;
+		}
+
 		/// <summary>Teljes, normalizált fájlútvonal, vagy null, ha érvénytelen.</summary>
 		public static string? NormalizeFile(string? path)
 		{
@@ -329,8 +442,8 @@ namespace LaunchPad.Helpers
 		}
 
 		/// <summary>
-		/// Mint a NormalizeDirectory, de a meghajtó gyökerét (pl. "D:\") elutasítja:
-		/// az InstallRoot-ként minden játékot "futónak" mutatna azon a lemezen.
+		/// Mint a NormalizeDirectory, de a meghajtó gyökerét (pl. "D:\") és a túl tág rendszermappákat
+		/// elutasítja: az InstallRoot-ként minden játékot "futónak" mutatna.
 		/// </summary>
 		public static string? NormalizeInstallRoot(string? path)
 		{
@@ -339,6 +452,7 @@ namespace LaunchPad.Helpers
 
 			var root = Path.GetPathRoot(dir);
 			if (string.Equals(root, dir, StringComparison.OrdinalIgnoreCase)) return null;
+			if (TooBroadRoots.Contains(dir)) return null;
 
 			return dir;
 		}
@@ -691,8 +805,14 @@ namespace LaunchPad.Model
 		public string SelectedMenuItemBackground { get; set; } = "#408A2BE2";
 		public List<string> CustomGameFolders { get; set; } = new();
 		public Dictionary<string, DateTime> CustomFolderLastScanUtc { get; set; } = new();
-        public List<string> ExcludedGamePaths { get; set; } = new();
-    }
+		public List<string> ExcludedGamePaths { get; set; } = new();
+
+		/// <summary>
+		/// Az első indításkori "custom mappák" ablak már megjelent. Enélkül, ha az első scan
+		/// nem talált semmit (Games.Count == 0), az ablak MINDEN indításkor újra feljönne.
+		/// </summary>
+		public bool FirstRunCompleted { get; set; }
+	}
 }
 
 
@@ -1039,9 +1159,11 @@ namespace LaunchPad.Model
 
 ===== Services\GameinstallWatcher.cs =====
 
-
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -1055,9 +1177,21 @@ namespace LaunchPad.Services
 		private readonly GameService _gameService;
 		private readonly SettingsService _settingsService;
 		private readonly List<FileSystemWatcher> _watchers = new();
-		private readonly Dictionary<string, FileSystemWatcher> _exeWatchersByPath = new();
+		private readonly Dictionary<string, FileSystemWatcher> _exeWatchersByPath =
+			new(StringComparer.OrdinalIgnoreCase);
+
+		// Gyors (platform) scannerek debounce-a
 		private readonly object _debounceLock = new();
 		private Timer? _debounceTimer;
+
+		// Custom mappák debounce-a: ezeknél a MÉLYSZKENNELÉST kell lefuttatni az érintett mappán,
+		// a gyors scannerek (Steam/Epic/...) a custom mappákat nem látják.
+		private readonly object _customLock = new();
+		private readonly HashSet<string> _pendingCustomFolders = new(StringComparer.OrdinalIgnoreCase);
+		private Timer? _customDebounceTimer;
+
+		private NotifyCollectionChangedEventHandler? _collectionChangedHandler;
+		private bool _disposed;
 
 		private static readonly TimeSpan DebounceDelay = TimeSpan.FromSeconds(5);
 
@@ -1066,6 +1200,8 @@ namespace LaunchPad.Services
 			_gameService = gameService;
 			_settingsService = settingsService;
 		}
+
+		/// <summary>A UI szálról hívandó (az App.OnStartup-ból).</summary>
 		public void Start()
 		{
 			foreach (var steamLibrary in GameScanner.FindSteamLibraries())
@@ -1096,7 +1232,8 @@ namespace LaunchPad.Services
 				@"C:\ProgramData\Microsoft\Windows\Start Menu\Programs",
 				"*.lnk",
 				includeSubdirectories: true);
-			foreach (var customFolder in _settingsService.Current.CustomGameFolders)
+
+			foreach (var customFolder in _settingsService.Current.CustomGameFolders.ToList())
 			{
 				WatchCustomFolder(customFolder);
 			}
@@ -1106,59 +1243,134 @@ namespace LaunchPad.Services
 			// meg akkor is, ha a korulotte levo mappa nem valtozik (pl.
 			// Battle.net-es jatekok, amiket a fenti mappa-watcherek nem
 			// figyelnek).
-			foreach (var game in _gameService.Games)
-				WatchGameExecutable(game);
-
-			_gameService.Games.CollectionChanged += (_, e) =>
+			foreach (var game in _gameService.Games.ToList())
 			{
-				if (e.NewItems != null)
-					foreach (Game g in e.NewItems)
-						WatchGameExecutable(g);
-			};
-
-			foreach (var game in _gameService.Games)
+				WatchGameExecutable(game);
 				game.PropertyChanged += OnGamePropertyChanged;
+			}
+
+			_collectionChangedHandler = OnGamesCollectionChanged;
+			_gameService.Games.CollectionChanged += _collectionChangedHandler;
 		}
 
+		// A később hozzáadott játékok is kapjanak exe-watchert ÉS PropertyChanged feliratkozást
+		// (különben egy új játéknál a "Change exe path" nem állítaná át a figyelt fájlt).
+		private void OnGamesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+		{
+			if (e.NewItems != null)
+			{
+				foreach (Game game in e.NewItems)
+				{
+					game.PropertyChanged += OnGamePropertyChanged;
+					WatchGameExecutable(game);
+				}
+			}
+
+			if (e.OldItems != null)
+			{
+				foreach (Game game in e.OldItems)
+					game.PropertyChanged -= OnGamePropertyChanged;
+
+				RemoveUnusedExeWatchers();
+			}
+		}
+
+		/// <summary>
+		/// Custom mappa figyelése. Új alkönyvtár / exe megjelenésekor az ÉRINTETT mappán
+		/// mélyszken fut (a gyors scannerek a custom mappákat nem ismerik).
+		/// </summary>
 		public void WatchCustomFolder(string path)
 		{
-			WatchForNewFolders(path);
+			if (_disposed || string.IsNullOrWhiteSpace(path)) return;
+
+			var watcher = TryCreateWatcher(
+				() => new FileSystemWatcher(path)
+				{
+					NotifyFilter = NotifyFilters.DirectoryName | NotifyFilters.FileName,
+					IncludeSubdirectories = false,
+				},
+				path);
+
+			if (watcher == null) return;
+
+			watcher.Created += (_, _) => OnCustomFolderChanged(path);
+			watcher.Deleted += (_, _) => OnCustomFolderChanged(path);
+			watcher.Renamed += (_, _) => OnCustomFolderChanged(path);
+			Register(watcher);
 		}
 
 		private void WatchForNewFolders(string path)
 		{
 			if (!Directory.Exists(path)) return;
 
-			var watcher = new FileSystemWatcher(path)
-			{
-				NotifyFilter = NotifyFilters.DirectoryName,
-				IncludeSubdirectories = false,
-				EnableRaisingEvents = true
-			};
+			var watcher = TryCreateWatcher(
+				() => new FileSystemWatcher(path)
+				{
+					NotifyFilter = NotifyFilters.DirectoryName,
+					IncludeSubdirectories = false,
+				},
+				path);
+
+			if (watcher == null) return;
+
 			watcher.Created += OnChangeDetected;
 			watcher.Deleted += OnChangeDetected;
-			_watchers.Add(watcher);
+			Register(watcher);
 		}
 
 		private void WatchForNewFiles(string path, string filter, bool includeSubdirectories = false)
 		{
 			if (!Directory.Exists(path)) return;
 
-			var watcher = new FileSystemWatcher(path, filter)
-			{
-				NotifyFilter = NotifyFilters.FileName,
-				IncludeSubdirectories = includeSubdirectories,
-				EnableRaisingEvents = true
-			};
+			var watcher = TryCreateWatcher(
+				() => new FileSystemWatcher(path, filter)
+				{
+					NotifyFilter = NotifyFilters.FileName,
+					IncludeSubdirectories = includeSubdirectories,
+				},
+				path);
+
+			if (watcher == null) return;
+
 			watcher.Created += OnChangeDetected;
 			watcher.Deleted += OnChangeDetected;
+			Register(watcher);
+		}
+
+		// Az EnableRaisingEvents dobhat (hozzáférés megtagadva, a mappa közben eltűnt, lecsatolt
+		// meghajtó) - egy ilyen figyelő hibája ne vigye el az egész indítást.
+		private static FileSystemWatcher? TryCreateWatcher(Func<FileSystemWatcher> factory, string path)
+		{
+			FileSystemWatcher? watcher = null;
+			try
+			{
+				watcher = factory();
+				watcher.EnableRaisingEvents = true;
+				return watcher;
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"[GameInstallWatcher] Nem figyelhető: {path} | {ex.Message}");
+				watcher?.Dispose();
+				return null;
+			}
+		}
+
+		private void Register(FileSystemWatcher watcher)
+		{
 			_watchers.Add(watcher);
 		}
+
+		// -------------------------------------------------------------------
+		// GYORS SCANNEREK (Steam / Epic / Start Menu / ...)
+		// -------------------------------------------------------------------
 
 		private void OnChangeDetected(object sender, FileSystemEventArgs e)
 		{
 			lock (_debounceLock)
 			{
+				if (_disposed) return;
+
 				_debounceTimer?.Dispose();
 				_debounceTimer = new Timer(
 					callback: async _ => await RunScanSafelyAsync(),
@@ -1172,11 +1384,65 @@ namespace LaunchPad.Services
 		{
 			try
 			{
+				if (_disposed) return;
 				await _gameService.ScanAndMergeAsync();
 				_gameService.MarkMissingGamesAsDeleted();
 			}
-			catch
+			catch (Exception ex)
 			{
+				Debug.WriteLine($"[GameInstallWatcher] Scan hiba: {ex.Message}");
+			}
+		}
+
+		// -------------------------------------------------------------------
+		// CUSTOM MAPPÁK
+		// -------------------------------------------------------------------
+
+		private void OnCustomFolderChanged(string folder)
+		{
+			lock (_customLock)
+			{
+				if (_disposed) return;
+
+				_pendingCustomFolders.Add(folder);
+
+				_customDebounceTimer?.Dispose();
+				_customDebounceTimer = new Timer(
+					callback: async _ => await RunCustomScanSafelyAsync(),
+					state: null,
+					dueTime: DebounceDelay,
+					period: Timeout.InfiniteTimeSpan);
+			}
+		}
+
+		private async Task RunCustomScanSafelyAsync()
+		{
+			List<string> folders;
+			lock (_customLock)
+			{
+				folders = _pendingCustomFolders.ToList();
+				_pendingCustomFolders.Clear();
+			}
+
+			if (folders.Count == 0 || _disposed) return;
+
+			try
+			{
+				await _gameService.DeepScanAndMergeAsync(folders);
+				_gameService.MarkMissingGamesAsDeleted();
+
+				// A settings listát/szótárat a UI szál módosítja máshol is -> oda marshal-oljuk.
+				var dispatcher = System.Windows.Application.Current?.Dispatcher;
+				dispatcher?.Invoke(() =>
+				{
+					foreach (var folder in folders)
+						_settingsService.Current.CustomFolderLastScanUtc[folder] = DateTime.UtcNow;
+					_settingsService.Save();
+				});
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"[GameInstallWatcher] Custom scan hiba: {ex.Message}");
 			}
 		}
 
@@ -1184,60 +1450,92 @@ namespace LaunchPad.Services
 		// PER-EXE TORLES FIGYELES
 		// -------------------------------------------------------------------
 
-		private void OnGamePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+		private void OnGamePropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
 			// Ha a jatek Source-a megvaltozik (pl. "Change exe path"), az uj
-			// path-ra is fel kell venni egy watchert.
+			// path-ra is fel kell venni egy watchert, a regit pedig le kell szedni.
 			if (e.PropertyName != nameof(Game.Source)) return;
-			if (sender is Game game) WatchGameExecutable(game);
+			if (sender is Game game)
+			{
+				WatchGameExecutable(game);
+				RemoveUnusedExeWatchers();
+			}
 		}
 
 		private void WatchGameExecutable(Game game)
 		{
-			if (string.IsNullOrWhiteSpace(game.Source)) return;
-			if (_exeWatchersByPath.ContainsKey(game.Source)) return; // ezt a fajlt mar figyeljuk
+			// A watcher a MOST figyelt útvonalat jegyzi meg (nem a game.Source-ot olvassa az eseménykor):
+			// ha közben a Source megváltozott, a régi fájl törlése nem jelölheti töröltnek az új exe-t.
+			var watchedPath = game.Source;
 
-			var folder = Path.GetDirectoryName(game.Source);
-			var fileName = Path.GetFileName(game.Source);
-			if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
+			if (string.IsNullOrWhiteSpace(watchedPath)) return;
+			if (_exeWatchersByPath.ContainsKey(watchedPath)) return; // ezt a fajlt mar figyeljuk
 
-			var watcher = new FileSystemWatcher(folder, fileName)
-			{
-				NotifyFilter = NotifyFilters.FileName,
-				IncludeSubdirectories = false,
-				EnableRaisingEvents = true
-			};
+			var folder = Path.GetDirectoryName(watchedPath);
+			var fileName = Path.GetFileName(watchedPath);
+			if (string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(fileName) || !Directory.Exists(folder)) return;
 
-			watcher.Deleted += (_, __) => MarkGameAsDeletedByPath(game.Source);
-			watcher.Renamed += (_, __) => MarkGameAsDeletedByPath(game.Source);
-			watcher.Created += (_, __) => MarkGameAsRestoredByPath(game.Source);
+			var watcher = TryCreateWatcher(
+				() => new FileSystemWatcher(folder, fileName)
+				{
+					NotifyFilter = NotifyFilters.FileName,
+					IncludeSubdirectories = false,
+				},
+				watchedPath);
 
-			_exeWatchersByPath[game.Source] = watcher;
+			if (watcher == null) return;
+
+			// Az eseménykor mindig a fájl TÉNYLEGES állapotát nézzük (egy átnevezés, ami
+			// ide érkezik, pl. "game.exe.tmp" -> "game.exe", nem törlés).
+			watcher.Deleted += (_, _) => SyncDeletedStateOnUi(watchedPath);
+			watcher.Renamed += (_, _) => SyncDeletedStateOnUi(watchedPath);
+			watcher.Created += (_, _) => SyncDeletedStateOnUi(watchedPath);
+
+			_exeWatchersByPath[watchedPath] = watcher;
 			_watchers.Add(watcher);
 		}
 
-		private void MarkGameAsDeletedByPath(string path)
+		// Azokat a fájlfigyelőket, amelyik útvonalat már egyetlen játék sem használja
+		// (pl. "Change exe path" után a régi exe, vagy összevont duplikátum), leszedjük.
+		private void RemoveUnusedExeWatchers()
 		{
-			SetDeletedStateOnUi(path, isDeleted: true);
-		}
+			var inUse = new HashSet<string>(
+				_gameService.Games.Select(g => g.Source).Where(s => !string.IsNullOrWhiteSpace(s)),
+				StringComparer.OrdinalIgnoreCase);
 
-		// Ha ugyanoda (ugyanaz a mappa + fajlnev) kerul vissza az exe - pl. a
-		// felhasznalo ujra letolti a torolt jatekot - azonnal, kulon scan
-		// nelkul visszaallitjuk a lathato allapotot.
-		private void MarkGameAsRestoredByPath(string path)
-		{
-			SetDeletedStateOnUi(path, isDeleted: false);
+			foreach (var path in _exeWatchersByPath.Keys.Where(k => !inUse.Contains(k)).ToList())
+			{
+				var watcher = _exeWatchersByPath[path];
+				_exeWatchersByPath.Remove(path);
+				_watchers.Remove(watcher);
+
+				try
+				{
+					watcher.EnableRaisingEvents = false;
+					watcher.Dispose();
+				}
+				catch (Exception ex)
+				{
+					Debug.WriteLine($"[GameInstallWatcher] Watcher leszedése: {ex.Message}");
+				}
+			}
 		}
 
 		// A FileSystemWatcher esemenyei hatterszalon futnak, a Games gyujtemeny es a Game
 		// tulajdonsagai viszont (a Library/Home nezetek miatt) csak a UI szalrol modosithatok.
-		private void SetDeletedStateOnUi(string path, bool isDeleted)
+		private void SyncDeletedStateOnUi(string path)
 		{
+			bool isDeleted;
+			try { isDeleted = !File.Exists(path); }
+			catch { return; }
+
 			var dispatcher = System.Windows.Application.Current?.Dispatcher;
 			if (dispatcher == null) return;
 
 			dispatcher.BeginInvoke(new Action(() =>
 			{
+				if (_disposed) return;
+
 				var game = _gameService.Games.FirstOrDefault(g =>
 					string.Equals(g.Source, path, StringComparison.OrdinalIgnoreCase));
 
@@ -1248,10 +1546,23 @@ namespace LaunchPad.Services
 
 		public void Dispose()
 		{
+			if (_disposed) return;
+			_disposed = true;
+
+			if (_collectionChangedHandler != null)
+				_gameService.Games.CollectionChanged -= _collectionChangedHandler;
+
+			foreach (var game in _gameService.Games)
+				game.PropertyChanged -= OnGamePropertyChanged;
+
 			foreach (var watcher in _watchers)
 			{
-				watcher.EnableRaisingEvents = false;
-				watcher.Dispose();
+				try
+				{
+					watcher.EnableRaisingEvents = false;
+					watcher.Dispose();
+				}
+				catch { }
 			}
 			_watchers.Clear();
 			_exeWatchersByPath.Clear();
@@ -1260,6 +1571,13 @@ namespace LaunchPad.Services
 			{
 				_debounceTimer?.Dispose();
 				_debounceTimer = null;
+			}
+
+			lock (_customLock)
+			{
+				_customDebounceTimer?.Dispose();
+				_customDebounceTimer = null;
+				_pendingCustomFolders.Clear();
 			}
 		}
 	}
@@ -1836,6 +2154,7 @@ namespace LaunchPad.Services
 ===== Services\GameScanner.cs =====
 
 
+
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -2025,17 +2344,17 @@ public class GameScanner
             // Run highest priority sources first so their names are already in seen
             // when lower priority sources find the same exe
             progress?.Report("Reading Steam manifests...");
-            var steamResults = GetFromSteam();
+            var steamResults = SafeScan(GetFromSteam, "Steam");
             Debug.WriteLine($"[RunInstantScansAsync] Steam talalatok: {steamResults.Count}");
             AddRange(results, seen, steamResults);
 
             progress?.Report("Reading Epic Games manifests...");
-            var epicResults = GetFromEpic();
+            var epicResults = SafeScan(GetFromEpic, "Epic");
             Debug.WriteLine($"[RunInstantScansAsync] Epic talalatok: {epicResults.Count}");
             AddRange(results, seen, epicResults);
 
             progress?.Report("Reading Start Menu shortcuts...");
-            var startMenuResults = GetFromStartMenu();
+            var startMenuResults = SafeScan(GetFromStartMenu, "StartMenu");
             Debug.WriteLine($"[RunInstantScansAsync] StartMenu talalatok: {startMenuResults.Count}");
             AddRange(results, seen, startMenuResults);
 
@@ -2046,22 +2365,22 @@ public class GameScanner
             // A metodus megmaradt lent, ha kesobb megis kellene.
 
             progress?.Report("Reading Ubisoft Connect...");
-            var ubisoftResults = GetFromUbisoft();
+            var ubisoftResults = SafeScan(GetFromUbisoft, "Ubisoft");
             Debug.WriteLine($"[RunInstantScansAsync] Ubisoft talalatok: {ubisoftResults.Count}");
             AddRange(results, seen, ubisoftResults);
 
             progress?.Report("Reading EA App...");
-            var eaResults = GetFromEA();
+            var eaResults = SafeScan(GetFromEA, "EA");
             Debug.WriteLine($"[RunInstantScansAsync] EA talalatok: {eaResults.Count}");
             AddRange(results, seen, eaResults);
 
             progress?.Report("Reading GOG Galaxy...");
-            var gogResults = GetFromGOG();
+            var gogResults = SafeScan(GetFromGOG, "GOG");
             Debug.WriteLine($"[RunInstantScansAsync] GOG talalatok: {gogResults.Count}");
             AddRange(results, seen, gogResults);
 
             progress?.Report("Reading Battle.net...");
-            var battleNetResults = GetFromBattleNet();
+            var battleNetResults = SafeScan(GetFromBattleNet, "BattleNet");
             Debug.WriteLine($"[RunInstantScansAsync] BattleNet talalatok: {battleNetResults.Count}");
             AddRange(results, seen, battleNetResults);
 
@@ -2090,10 +2409,18 @@ public class GameScanner
 
                 progress?.Report($"Scanning {folder}...");
 
-                foreach (var result in EnumerateSafe(folder))
+                try
                 {
-                    AddRange(results, seen, new List<GameScanResult> { result });
-                    progress?.Report($"Found: {result.GameName}");
+                    foreach (var result in EnumerateSafe(folder))
+                    {
+                        AddRange(results, seen, new List<GameScanResult> { result });
+                        progress?.Report($"Found: {result.GameName}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Egy elérhetetlen mappa ne állítsa le az egész szkennelést.
+                    Debug.WriteLine($"[ScanFoldersAsync] HIBA a(z) {folder} szkennelésekor: {ex.Message}");
                 }
             }
 
@@ -2123,6 +2450,9 @@ public class GameScanner
                 @"Microsoft\Windows\Start Menu\Programs")
         };
 
+        // Egyetlen WScript.Shell példány az összes parancsikonhoz (nem pedig .lnk-nként újat).
+        var shell = CreateShell();
+
         foreach (var root in roots)
         {
             Debug.WriteLine($"[GetFromStartMenu] Mappa: {root} | letezik: {Directory.Exists(root)}");
@@ -2135,7 +2465,7 @@ public class GameScanner
             {
                 try
                 {
-                    var target = ResolveShortcut(lnk);
+                    var target = ResolveShortcut(shell, lnk);
 
                     if (string.IsNullOrEmpty(target)) continue;
                     if (!target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
@@ -2174,26 +2504,46 @@ public class GameScanner
     /// Resolves a .lnk shortcut file to its target path.
     /// Uses the built-in WScript.Shell COM object — no NuGet package needed.
     /// </summary>
-    private static string? ResolveShortcut(string lnkPath)
+    private static object? CreateShell()
     {
         try
         {
-            var shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!);
-            var shortcut = shell!.GetType().InvokeMember(
-                "CreateShortcut",
-                System.Reflection.BindingFlags.InvokeMethod,
-                null, shell, new object[] { lnkPath });
-
-            var target = shortcut!.GetType().InvokeMember(
-                "TargetPath",
-                System.Reflection.BindingFlags.GetProperty,
-                null, shortcut, null) as string;
-
-            return target;
+            var type = Type.GetTypeFromProgID("WScript.Shell");
+            return type == null ? null : Activator.CreateInstance(type);
         }
         catch
         {
             return null;
+        }
+    }
+
+    private static string? ResolveShortcut(object? shell, string lnkPath)
+    {
+        if (shell == null) return null;
+
+        object? shortcut = null;
+        try
+        {
+            shortcut = shell.GetType().InvokeMember(
+                "CreateShortcut",
+                System.Reflection.BindingFlags.InvokeMethod,
+                null, shell, new object[] { lnkPath });
+
+            if (shortcut == null) return null;
+
+            return shortcut.GetType().InvokeMember(
+                "TargetPath",
+                System.Reflection.BindingFlags.GetProperty,
+                null, shortcut, null) as string;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (shortcut != null && System.Runtime.InteropServices.Marshal.IsComObject(shortcut))
+                System.Runtime.InteropServices.Marshal.ReleaseComObject(shortcut);
         }
     }
 
@@ -2360,35 +2710,58 @@ public class GameScanner
     {
         var libraries = new List<string>();
 
-        var defaultSteam = @"C:\Program Files (x86)\Steam";
-        Debug.WriteLine($"[FindSteamLibraries] Alapertelmezett Steam mappa letezik: {Directory.Exists(defaultSteam)} ({defaultSteam})");
+        // Duplikátum nélkül (a libraryfolders.vdf az alap Steam mappát is felsorolja),
+        // különben kétszer szkennelnénk és két FileSystemWatcher figyelné ugyanazt.
+        void AddLibrary(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            try
+            {
+                var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path.Trim()));
+                if (Directory.Exists(full) && !libraries.Contains(full, StringComparer.OrdinalIgnoreCase))
+                    libraries.Add(full);
+            }
+            catch { }
+        }
 
-        if (Directory.Exists(defaultSteam))
-            libraries.Add(defaultSteam);
-
-        // Steam stores all library paths in this file
-        // This handles users who have games on D:\, E:\, etc.
-        var vdfPath = Path.Combine(defaultSteam, @"steamapps\libraryfolders.vdf");
-        Debug.WriteLine($"[FindSteamLibraries] libraryfolders.vdf letezik: {File.Exists(vdfPath)} ({vdfPath})");
-
-        if (!File.Exists(vdfPath)) return libraries;
-
+        // A Steam nem feltétlenül az alap helyen van: a registry tudja a valódi útvonalat.
         try
         {
-            foreach (var line in File.ReadAllLines(vdfPath))
-            {
-                // Lines look like:   "path"    "D:\\Games\\Steam"
-                if (!line.TrimStart().StartsWith("\"path\"")) continue;
-
-                var path = line.Split('"')[3].Replace(@"\\", @"\");
-                Debug.WriteLine($"[FindSteamLibraries] vdf-ben talalt path: {path} | letezik: {Directory.Exists(path)}");
-                if (Directory.Exists(path))
-                    libraries.Add(path);
-            }
+            AddLibrary(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Valve\Steam", "SteamPath", null) as string);
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[FindSteamLibraries] HIBA a vdf feldolgozasakor: {ex}");
+            Debug.WriteLine($"[FindSteamLibraries] Registry hiba: {ex.Message}");
+        }
+
+        AddLibrary(@"C:\Program Files (x86)\Steam");
+        Debug.WriteLine($"[FindSteamLibraries] Steam gyökér(ek): {string.Join(", ", libraries)}");
+
+        // A libraryfolders.vdf az összes library útvonalát tartalmazza (D:\, E:\ stb.).
+        foreach (var steamRoot in libraries.ToList())
+        {
+            var vdfPath = Path.Combine(steamRoot, "steamapps", "libraryfolders.vdf");
+            if (!File.Exists(vdfPath)) continue;
+
+            try
+            {
+                foreach (var line in File.ReadAllLines(vdfPath))
+                {
+                    // Sorok: "path"    "D:\\Games\\Steam"
+                    if (!line.TrimStart().StartsWith("\"path\"")) continue;
+
+                    var parts = line.Split('"');
+                    if (parts.Length < 4) continue;
+
+                    var path = parts[3].Replace(@"\\", @"\");
+                    Debug.WriteLine($"[FindSteamLibraries] vdf-ben talalt path: {path} | letezik: {Directory.Exists(path)}");
+                    AddLibrary(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[FindSteamLibraries] HIBA a vdf feldolgozasakor: {ex}");
+            }
         }
 
         return libraries;
@@ -2414,7 +2787,7 @@ public class GameScanner
             try
             {
                 var json = File.ReadAllText(file);
-                var doc = JsonDocument.Parse(json);
+                using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
 
                 var installPath = root.TryGetProperty("InstallLocation", out var loc)
@@ -2701,12 +3074,7 @@ public class GameScanner
         // Kozvetlenul a gyoker alatt levo exe-k - ha valaki egy mappaba
         // egyetlen exe-t masol be (portable jatek almappa nelkul), azt is
         // onallo talalatkent vegyuk fel.
-        IEnumerable<string> rootFiles = Enumerable.Empty<string>();
-        try { rootFiles = Directory.EnumerateFiles(root, "*.exe"); }
-        catch (UnauthorizedAccessException) { }
-        catch (IOException) { }
-
-        foreach (var f in rootFiles)
+        foreach (var f in SafeEnumerateFiles(root))
         {
             if (IsLikelyNonGameExecutable(f)) continue;
             yield return new GameScanResult
@@ -2719,12 +3087,7 @@ public class GameScanner
 
         // Minden kozvetlen almappa = egy jatek. Csak a legvalloszinubb fo
         // exe-t vesszuk fel belole, nem a mappafaban talalhato OSSZES exe-t.
-        IEnumerable<string> subDirs = Enumerable.Empty<string>();
-        try { subDirs = Directory.EnumerateDirectories(root); }
-        catch (UnauthorizedAccessException) { }
-        catch (IOException) { }
-
-        foreach (var subDir in subDirs)
+        foreach (var subDir in SafeEnumerateDirectories(root))
         {
             if (ShouldExclude(subDir)) continue;
 
@@ -2771,28 +3134,21 @@ public class GameScanner
             .File;
     }
 
-    private static void CollectExeCandidates(string folder, List<FileInfo> candidates)
+    private const int MaxExeSearchDepth = 8;
+
+    private static void CollectExeCandidates(string folder, List<FileInfo> candidates, int depth = 0)
     {
+        if (depth > MaxExeSearchDepth) return;
         if (ShouldExclude(folder)) return;
 
-        IEnumerable<string> files = Enumerable.Empty<string>();
-        try { files = Directory.EnumerateFiles(folder, "*.exe"); }
-        catch (UnauthorizedAccessException) { }
-        catch (IOException) { }
-
-        foreach (var f in files)
+        foreach (var f in SafeEnumerateFiles(folder))
         {
             if (IsLikelyNonGameExecutable(f)) continue;
             candidates.Add(new FileInfo(f));
         }
 
-        IEnumerable<string> dirs = Enumerable.Empty<string>();
-        try { dirs = Directory.EnumerateDirectories(folder); }
-        catch (UnauthorizedAccessException) { }
-        catch (IOException) { }
-
-        foreach (var dir in dirs)
-            CollectExeCandidates(dir, candidates);
+        foreach (var dir in SafeEnumerateDirectories(folder))
+            CollectExeCandidates(dir, candidates, depth + 1);
     }
 
     // Kulcsszavak, amik a beagyazott ProductName/FileDescription metaadatban
@@ -2916,8 +3272,33 @@ public class GameScanner
         }
     }
 
+    // Ezek a mappák SOHA nem játékok (a C:\ mélyszkennelésnél a Users és a ProgramData
+    // közvetlen almappaként "játéknak" látszana, és az alattuk futó rendszerfolyamatok
+    // miatt a játék sessionje sosem záródna le).
+    private static readonly HashSet<string> NeverGameFolders = BuildNeverGameFolders();
+
+    private static HashSet<string> BuildNeverGameFolders()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Add(string? path)
+        {
+            if (!string.IsNullOrWhiteSpace(path))
+                set.Add(Path.TrimEndingDirectorySeparator(path));
+        }
+
+        Add(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)); // C:\ProgramData
+
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (!string.IsNullOrEmpty(profile))
+            Add(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(profile)));      // C:\Users
+
+        return set;
+    }
+
     private static bool ShouldExclude(string path)
     {
+        if (NeverGameFolders.Contains(Path.TrimEndingDirectorySeparator(path))) return true;
         if (ExcludedFolders.Contains(path)) return true;
         if (IsUnderExcludedRoot(path)) return true;
 
@@ -2933,6 +3314,51 @@ public class GameScanner
     // -------------------------------------------------------------------------
     // HELPERS
     // -------------------------------------------------------------------------
+
+    /// <summary>
+    /// Egy gyors scanner futtatása úgy, hogy a hibája ne vigye magával a többit
+    /// (és az App.OnStartup-ot sem).
+    /// </summary>
+    private static List<GameScanResult> SafeScan(Func<List<GameScanResult>> scanner, string name)
+    {
+        try
+        {
+            return scanner();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[SafeScan] {name} scanner hiba: {ex}");
+            return new List<GameScanResult>();
+        }
+    }
+
+    // A Directory.EnumerateFiles(path, pattern) alapértelmezésben DOBJA a UnauthorizedAccessException-t
+    // (pl. D:\System Volume Information), és ez nem a hívásnál, hanem a foreach-nél derül ki -
+    // ezért a try/catch-nek az ENUMERÁLÁST kell körbevennie. A rejtett/rendszer mappákat kihagyjuk.
+    private static readonly EnumerationOptions SafeEnumOptions = new()
+    {
+        IgnoreInaccessible = true,
+        RecurseSubdirectories = false,
+        AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
+    };
+
+    private static List<string> SafeEnumerateFiles(string folder)
+    {
+        try { return Directory.EnumerateFiles(folder, "*.exe", SafeEnumOptions).ToList(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new List<string>();
+        }
+    }
+
+    private static List<string> SafeEnumerateDirectories(string folder)
+    {
+        try { return Directory.EnumerateDirectories(folder, "*", SafeEnumOptions).ToList(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new List<string>();
+        }
+    }
 
     /// <summary>
     /// Adds results to the list, deduplicating by exe path.
@@ -2976,8 +3402,12 @@ public class GameScanner
 }
 
 
+
+
 ===== Services\GameService.cs =====
 
+
+using LaunchPad.Helpers;
 using LaunchPad.Model;
 using System;
 using System.Collections.Generic;
@@ -3117,9 +3547,16 @@ namespace LaunchPad.Services
 				// Kizart jatekokat nev alapjan sem "elesztunk fel" automatikusan -
 				// ha ugyanaz a nev egy UJ path-on bukkan fel, az egy uj bejegyzes
 				// lesz, nem irja felul a mar kizart regi rekordot.
-				var existing = Games.FirstOrDefault(g =>
-					!g.IsExcluded &&
-					string.Equals(g.Name, result.GameName, StringComparison.OrdinalIgnoreCase));
+				// ELŐSZÖR az exe útvonala alapján keresünk: ugyanarra az exe-re (pl. Start Menü
+				// "XAMPP Control Panel" és mélyszken "xampp") sosem jöhet létre két bejegyzés.
+				// Csak ha ilyen nincs, jön a név szerinti egyeztetés.
+				var existing =
+					Games.FirstOrDefault(g =>
+						!g.IsExcluded &&
+						string.Equals(g.Source, result.ExePath, StringComparison.OrdinalIgnoreCase))
+					?? Games.FirstOrDefault(g =>
+						!g.IsExcluded &&
+						string.Equals(g.Name, result.GameName, StringComparison.OrdinalIgnoreCase));
 
 				if (existing != null)
 				{
@@ -3150,6 +3587,77 @@ namespace LaunchPad.Services
 					Games.Add(game);
 				}
 			}
+		}
+
+		// -------------------------------------------------------------------
+		// DUPLIKÁTUMOK ÖSSZEVONÁSA
+		// -------------------------------------------------------------------
+
+		/// <summary>
+		/// Az ugyanarra az exe-re mutató bejegyzéseket egybe olvasztja (a régi mentésekben
+		/// maradt duplikátumokra). A sessionök egyesülnek, a kedvenc jelölés és az InstallRoot megmarad.
+		/// A GameProcessMonitor.Start() ELŐTT hívandó, a UI szálról. Visszaadja a megszüntetett bejegyzések számát.
+		/// </summary>
+		public int RemoveDuplicateGames()
+		{
+			if (!_dispatcher.CheckAccess())
+				return OnUiResult(RemoveDuplicateGames);
+
+			var groups = Games
+				.Where(g => !g.IsExcluded && !string.IsNullOrWhiteSpace(g.Source))
+				.GroupBy(g => PathHelper.NormalizeFile(g.Source) ?? g.Source, StringComparer.OrdinalIgnoreCase)
+				.Where(group => group.Count() > 1)
+				.ToList();
+
+			int removed = 0;
+
+			foreach (var group in groups)
+			{
+				var list = group.ToList();
+
+				// Kedvenc / több session nyer; egyenlőségnél a listában korábbi (a rendezés stabil).
+				var keeper = list
+					.OrderByDescending(g => g.IsFavourite)
+					.ThenByDescending(g => g.Sessions.Count)
+					.First();
+
+				foreach (var other in list.Where(g => !ReferenceEquals(g, keeper)))
+				{
+					MergeInto(keeper, other);
+					Games.Remove(other);
+					removed++;
+				}
+			}
+
+			if (removed > 0) Save();
+			return removed;
+		}
+
+		private static void MergeInto(Game keeper, Game other)
+		{
+			if (other.IsFavourite) keeper.IsFavourite = true;
+
+			if (string.IsNullOrEmpty(keeper.InstallRoot) && !string.IsNullOrEmpty(other.InstallRoot))
+				keeper.InstallRoot = other.InstallRoot;
+
+			foreach (var session in other.Sessions)
+			{
+				// Ugyanaz a futás, ha a kezdés (közel) azonos - ekkor nem számoljuk kétszer.
+				var same = keeper.Sessions.FirstOrDefault(k =>
+					Math.Abs((k.StartedAt - session.StartedAt).TotalSeconds) < 2);
+
+				if (same == null)
+				{
+					keeper.Sessions.Add(session);
+				}
+				else
+				{
+					if (session.EndedAt > same.EndedAt) same.EndedAt = session.EndedAt;
+					same.IsOpen = same.IsOpen || session.IsOpen;
+				}
+			}
+
+			keeper.Sessions.Sort((a, b) => a.StartedAt.CompareTo(b.StartedAt));
 		}
 
 		// -------------------------------------------------------------------
@@ -3288,6 +3796,11 @@ namespace LaunchPad.Services
 		{
 			var oldPath = game.Source;
 
+			// A felhasználó most kifejezetten ezt az exe-t választotta: ha korábban kizárt
+			// útvonal volt (pl. visszaváltás az eredeti exe-re), vegyük le a tiltólistáról.
+			_settingsService.Current.ExcludedGamePaths.RemoveAll(p =>
+				string.Equals(p, newExePath, StringComparison.OrdinalIgnoreCase));
+
 			if (!string.Equals(oldPath, newExePath, StringComparison.OrdinalIgnoreCase))
 				AddExcludedPath(oldPath);
 
@@ -3317,6 +3830,11 @@ namespace LaunchPad.Services
 			{
 				foreach (Game game in e.NewItems)
 					SubscribeToGame(game);
+			}
+			if (e.OldItems != null)
+			{
+				foreach (Game game in e.OldItems)
+					game.PropertyChanged -= OnGamePropertyChanged;
 			}
 			RequestSave();
 		}
@@ -3383,6 +3901,8 @@ namespace LaunchPad.Services
 		}
 	}
 }
+
+
 
 
 ===== Services\GameStorage.cs =====
@@ -3681,9 +4201,6 @@ namespace LaunchPad.Services
 ===== Services\SettingsService.cs =====
 
 using System;
-using System.Collections.Generic;
-using System.Drawing;
-using System.Text;
 using System.Windows;
 using System.Windows.Media;
 using LaunchPad.Model;
@@ -3694,41 +4211,60 @@ namespace LaunchPad.Services
 	{
 		private readonly SettingsStorage _storage;
 		public AppSettings Current { get; private set; }
+
 		public SettingsService(SettingsStorage storage)
 		{
-			_storage = storage; 
-			Current = _storage.LoadSettings(); 
+			_storage = storage;
+			Current = _storage.LoadSettings();
 			Apply(Current);
 		}
-		private static SolidColorBrush ToBrush(string hex)
+
+		private static SolidColorBrush ToBrush(string hex, string fallbackHex)
 		{
-			var color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
-			return new SolidColorBrush(color);
+			Color color;
+			try
+			{
+				color = (Color)ColorConverter.ConvertFromString(hex);
+			}
+			catch (Exception)
+			{
+				// Elgépelt / hibás szín a Settings.json-ban ne vigye el az indulást.
+				color = (Color)ColorConverter.ConvertFromString(fallbackHex);
+			}
+
+			var brush = new SolidColorBrush(color);
+			brush.Freeze();
+			return brush;
 		}
+
+		/// <summary>
+		/// CSAK a témát (betűtípus, színek) alkalmazza az erőforrásokra a megadott beállításokból.
+		/// A Current-et nem cseréli le: egy részlegesen kitöltött AppSettings (pl. teszt téma)
+		/// különben kitörölné a CustomGameFolders / ExcludedGamePaths listákat a következő mentésnél.
+		/// </summary>
 		public void Apply(AppSettings settings)
 		{
-			Current = settings;
-
 			var dict = Application.Current.Resources;
+			var defaults = new AppSettings();
 
-			dict["AppFontFamily"] = new System.Windows.Media.FontFamily(settings.FontFamily);            
-			dict["AppFontColorPrimary"] = ToBrush(settings.FontColorPrimary);
-			dict["AppFontColorSecondary"] = ToBrush(settings.FontColorSecondary);
-			dict["AppBorderColorPrimary"] = ToBrush(settings.BorderColorPrimary);
-			dict["AppBorderColorSecondary"] = ToBrush(settings.BorderColorSecondary);
-			dict["AppMenuBackgroundPrimary"] = ToBrush(settings.MenuBackgroundPrimary);
-			dict["AppMenuBackgroundSecondary"] = ToBrush(settings.MenuBackgroundSecondary);
-			dict["AppBackgroundPrimary"] = ToBrush(settings.BackgroundPrimary);
-			dict["AppBackgroundSecondary"] = ToBrush(settings.BackgroundSecondary);
-			dict["AppTitlebarBackground"] = ToBrush(settings.TitlebarBackground);
-			dict["AppSelectedMenuItemBackground"] = ToBrush(settings.SelectedMenuItemBackground);
+			dict["AppFontFamily"] = new FontFamily(string.IsNullOrWhiteSpace(settings.FontFamily) ? defaults.FontFamily : settings.FontFamily);
+			dict["AppFontColorPrimary"] = ToBrush(settings.FontColorPrimary, defaults.FontColorPrimary);
+			dict["AppFontColorSecondary"] = ToBrush(settings.FontColorSecondary, defaults.FontColorSecondary);
+			dict["AppBorderColorPrimary"] = ToBrush(settings.BorderColorPrimary, defaults.BorderColorPrimary);
+			dict["AppBorderColorSecondary"] = ToBrush(settings.BorderColorSecondary, defaults.BorderColorSecondary);
+			dict["AppMenuBackgroundPrimary"] = ToBrush(settings.MenuBackgroundPrimary, defaults.MenuBackgroundPrimary);
+			dict["AppMenuBackgroundSecondary"] = ToBrush(settings.MenuBackgroundSecondary, defaults.MenuBackgroundSecondary);
+			dict["AppBackgroundPrimary"] = ToBrush(settings.BackgroundPrimary, defaults.BackgroundPrimary);
+			dict["AppBackgroundSecondary"] = ToBrush(settings.BackgroundSecondary, defaults.BackgroundSecondary);
+			dict["AppTitlebarBackground"] = ToBrush(settings.TitlebarBackground, defaults.TitlebarBackground);
+			dict["AppSelectedMenuItemBackground"] = ToBrush(settings.SelectedMenuItemBackground, defaults.SelectedMenuItemBackground);
 		}
+
 		public void Save()
 		{
 			_storage.SaveSettings(Current);
 		}
 	}
-	
 }
 
 
@@ -3736,6 +4272,7 @@ namespace LaunchPad.Services
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -3751,8 +4288,11 @@ namespace LaunchPad.Services
 			"LaunchPad");
 
 		private static readonly string FilePath = Path.Combine(DataFolder, "Settings.json");
+		private static readonly string CorruptPath = Path.Combine(DataFolder, "Settings.corrupt.json");
 
 		private const string DefaultTemplateResourceName = "LaunchPad.Resources.Data.Settings.json";
+
+		private static readonly object FileLock = new();
 
 		private static readonly JsonSerializerOptions Options = new JsonSerializerOptions
 		{
@@ -3762,46 +4302,75 @@ namespace LaunchPad.Services
 
 		public AppSettings LoadSettings()
 		{
-			if (!File.Exists(FilePath))
+			lock (FileLock)
 			{
-				SeedFromDefaultTemplate();
+				if (!File.Exists(FilePath))
+				{
+					SeedFromDefaultTemplate();
+				}
+
+				if (!File.Exists(FilePath))
+				{
+					return new AppSettings();
+				}
+
+				try
+				{
+					string json = File.ReadAllText(FilePath);
+
+					if (string.IsNullOrWhiteSpace(json))
+					{
+						return new AppSettings();
+					}
+
+					return JsonSerializer.Deserialize<AppSettings>(json, Options) ?? new AppSettings();
+				}
+				catch (Exception ex)
+				{
+					// Sérült Settings.json: az app ne omoljon össze indításkor. A hibás fájlt
+					// félretesszük (hogy ne vesszen el), és alapbeállításokkal indulunk.
+					Debug.WriteLine($"[SettingsStorage] Settings.json nem olvasható: {ex.Message}");
+					try { File.Copy(FilePath, CorruptPath, overwrite: true); } catch { }
+					return new AppSettings();
+				}
 			}
-
-			if (!File.Exists(FilePath))
-			{
-				return new AppSettings();
-			}
-
-			string json = File.ReadAllText(FilePath);
-
-			if (string.IsNullOrWhiteSpace(json))
-			{
-				return new AppSettings();
-			}
-
-			return JsonSerializer.Deserialize<AppSettings>(json, Options) ?? new AppSettings();
 		}
 
+		/// <summary>Atomi írás (temp fájl + csere): kilövés / áramszünet nem hagyhat félig írt fájlt.</summary>
 		public void SaveSettings(AppSettings settings)
 		{
-			Directory.CreateDirectory(DataFolder);
-
 			string json = JsonSerializer.Serialize(settings, Options);
-			File.WriteAllText(FilePath, json);
+
+			lock (FileLock)
+			{
+				Directory.CreateDirectory(DataFolder);
+
+				string tmp = FilePath + ".tmp";
+				File.WriteAllText(tmp, json);
+
+				if (File.Exists(FilePath))
+					File.Replace(tmp, FilePath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+				else
+					File.Move(tmp, FilePath);
+			}
 		}
+
 		public AppSettings ResetToDefault()
 		{
-			Directory.CreateDirectory(DataFolder);
-
-			string? templateJson = ReadEmbeddedTemplate();
-
-			if (templateJson != null)
+			lock (FileLock)
 			{
-				File.WriteAllText(FilePath, templateJson);
-			}
-			else
-			{
-				SaveSettings(new AppSettings());
+				Directory.CreateDirectory(DataFolder);
+
+				string? templateJson = ReadEmbeddedTemplate();
+
+				if (templateJson != null)
+				{
+					File.WriteAllText(FilePath, templateJson);
+				}
+				else
+				{
+					File.WriteAllText(FilePath, JsonSerializer.Serialize(new AppSettings(), Options));
+				}
 			}
 
 			return LoadSettings();
@@ -3831,6 +4400,7 @@ namespace LaunchPad.Services
 		}
 	}
 }
+
 
 ===== View\CustomFolders.xaml =====
 
@@ -4025,22 +4595,10 @@ namespace LaunchPad.View
 
 ===== View\HomeView.xaml.cs =====
 
-using LaunchPad.Model;
-using LaunchPad.Services;
 using LaunchPad.ViewModel;
 using Microsoft.Extensions.DependencyInjection;
 using System;
-using System.Collections.Generic;
-using System.Text;
-using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
 
 namespace LaunchPad.View
 {
@@ -4052,45 +4610,10 @@ namespace LaunchPad.View
         public HomeView()
         {
             InitializeComponent();
-			DataContext = App.ServiceProvider.GetRequiredService<HomeViewModel>();
-		}
-        private void TestThemeSwap_Click(object sender, RoutedEventArgs e)
-        {
-            var settingsService = App.ServiceProvider.GetRequiredService<SettingsService>();
+            DataContext = App.ServiceProvider.GetRequiredService<HomeViewModel>();
 
-            var testSettings = new AppSettings
-            {
-                FontFamily = "Consolas",
-                FontColorPrimary = "#00FF00",
-                FontColorSecondary = "#FF9900",
-                MenuBackgroundPrimary = "#330000",
-                MenuBackgroundSecondary = "#440000",
-                BackgroundPrimary = "#000033",
-                BackgroundSecondary = "#000044",
-                TitlebarBackground = "#660000",
-                SelectedMenuItemBackground = "#40FF9900"
-            };
-
-            settingsService.Apply(testSettings);
-        }
-        private void TestThemeSwap_Clickback(object sender, RoutedEventArgs e)
-        {
-            var settingsService = App.ServiceProvider.GetRequiredService<SettingsService>();
-
-            var testSettings = new AppSettings
-            {
-                FontFamily = "Segoe UI",
-                FontColorPrimary = "#CCCCCC",
-                FontColorSecondary = "#8A6BE2",
-                MenuBackgroundPrimary = "#111119",
-                MenuBackgroundSecondary = "#15151C",
-                BackgroundPrimary = "#1F1F1F",
-                BackgroundSecondary = "#1A1A1A",
-                TitlebarBackground = "#444444",
-                SelectedMenuItemBackground = "#408A2BE2"
-            };
-
-            settingsService.Apply(testSettings);
+            // A nézet eltűnésekor a VM leiratkozik a játék-eseményekről.
+            Unloaded += (_, _) => (DataContext as IDisposable)?.Dispose();
         }
     }
 }
@@ -4804,17 +5327,8 @@ namespace LaunchPad.View
 using LaunchPad.ViewModel;
 using Microsoft.Extensions.DependencyInjection;
 using System;
-using System.Collections.Generic;
-using System.Text;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
 
 namespace LaunchPad.View
 {
@@ -4827,6 +5341,9 @@ namespace LaunchPad.View
         {
             InitializeComponent();
             DataContext = App.ServiceProvider.GetRequiredService<LibraryViewModel>();
+
+            // A nézet eltűnésekor a VM leiratkozik a játék-eseményekről.
+            Unloaded += (_, _) => (DataContext as IDisposable)?.Dispose();
         }
 
 		private void Button_Click(object sender, RoutedEventArgs e)
@@ -4908,12 +5425,15 @@ namespace LaunchPad.View
 ===== View\ScanProgressWindow.xaml.cs =====
 
 using System;
+using System.ComponentModel;
 using System.Windows;
 
 namespace LaunchPad.View
 {
 	public partial class ScanProgressWindow : Window, IProgress<string>
 	{
+		private bool _allowClose;
+
 		public ScanProgressWindow()
 		{
 			InitializeComponent();
@@ -4921,10 +5441,33 @@ namespace LaunchPad.View
 
 		public void Report(string value)
 		{
-			Dispatcher.Invoke(() => StatusText.Text = value);
+			// BeginInvoke: a háttérszál (szkennelés) ne várakozzon minden egyes "Found: ..." sorra
+			// a UI szálon (a blokkoló Invoke jelentősen lassította a mélyszkennelést).
+			Dispatcher.BeginInvoke(new Action(() => StatusText.Text = value));
+		}
+
+		/// <summary>
+		/// Az ablakot a program zárja be, nem a felhasználó: ha a felhasználó az X-szel bezárná
+		/// szkennelés közben, a későbbi Close()/Show() hívások hibát dobnának.
+		/// </summary>
+		public new void Close()
+		{
+			_allowClose = true;
+			base.Close();
+		}
+
+		protected override void OnClosing(CancelEventArgs e)
+		{
+			if (!_allowClose)
+			{
+				e.Cancel = true;
+				return;
+			}
+			base.OnClosing(e);
 		}
 	}
 }
+
 
 ===== View\Settings.xaml =====
 
@@ -5145,6 +5688,7 @@ namespace LaunchPad.View
 
 ===== View\TitleBar.xaml.cs =====
 
+
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -5162,6 +5706,8 @@ namespace LaunchPad.View
         public TitleBar()
         {
             InitializeComponent();
+            Loaded += (_, _) =>
+                (DataContext as LaunchPad.ViewModel.TitlebarVM)?.AttachWindow(Window.GetWindow(this));
         }
 
         private Point mouseDownPos;
@@ -5239,6 +5785,8 @@ namespace LaunchPad.View
 		}
 	}
 }
+
+
 
 
 ===== ViewModel\FilterGroup.cs =====
@@ -5400,6 +5948,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Linq;
 using System.Text;
 using CommunityToolkit.Mvvm.Input;
@@ -5408,10 +5957,12 @@ using LaunchPad.Services;
 
 namespace LaunchPad.ViewModel
 {
-	internal partial class HomeViewModel
+	internal partial class HomeViewModel : IDisposable
 	{
 		private readonly GameService _gameService;
 		private readonly GameLauncher _launcher;
+		private bool _disposed;
+
 		public ObservableCollection<Game> Favourites { get; }
 
 		public int TotalGamesCount => _gameService.TotalGamesCount;
@@ -5420,7 +5971,7 @@ namespace LaunchPad.ViewModel
 		{
 			_gameService = gameService;
 			_launcher = launcher;
-			Favourites = new ObservableCollection<Game>(_gameService.Games.Where(g => g.IsFavourite));
+			Favourites = new ObservableCollection<Game>(_gameService.Games.Where(IsShownAsFavourite));
 
 			foreach (var game in _gameService.Games)
 			{
@@ -5430,6 +5981,27 @@ namespace LaunchPad.ViewModel
 			_gameService.Games.CollectionChanged += OnCollectionChanged;
 		}
 
+		/// <summary>
+		/// A kizárt ("Excluded") játék nem jelenik meg sehol, a törölt (hiányzó exe) játékot pedig
+		/// nem lehet elindítani - egyik sem való a kedvencek közé a főoldalon.
+		/// </summary>
+		private static bool IsShownAsFavourite(Game game) =>
+			game.IsFavourite && !game.IsExcluded && !game.IsDeleted;
+
+		/// <summary>
+		/// A nézet minden megnyitáskor új VM-et kap; a Dispose nélkül a régi VM-ek örökre
+		/// életben maradnának és minden játékváltozásra dolgoznának (memóriaszivárgás).
+		/// </summary>
+		public void Dispose()
+		{
+			if (_disposed) return;
+			_disposed = true;
+
+			_gameService.Games.CollectionChanged -= OnCollectionChanged;
+			foreach (var game in _gameService.Games)
+				game.PropertyChanged -= OnGamePropertyChanged;
+		}
+
 		[RelayCommand]
 		private void Play(Game? game)
 		{
@@ -5437,12 +6009,16 @@ namespace LaunchPad.ViewModel
 			_launcher.LaunchWithFeedback(game);
 		}
 
-		private void OnGamePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+		private void OnGamePropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			if (e.PropertyName != nameof(Game.IsFavourite)) return;
+			if (e.PropertyName != nameof(Game.IsFavourite)
+			 && e.PropertyName != nameof(Game.IsDeleted)
+			 && e.PropertyName != nameof(Game.IsExcluded)) return;
 			if (sender is not Game game) return;
-			if (game.IsFavourite && !Favourites.Contains(game)) Favourites.Add(game);
-			else if (!game.IsFavourite && Favourites.Contains(game)) Favourites.Remove(game);
+
+			bool shown = IsShownAsFavourite(game);
+			if (shown && !Favourites.Contains(game)) Favourites.Add(game);
+			else if (!shown && Favourites.Contains(game)) Favourites.Remove(game);
 		}
 
 		private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -5452,7 +6028,7 @@ namespace LaunchPad.ViewModel
 				foreach (Game game in e.NewItems)
 				{
 					game.PropertyChanged += OnGamePropertyChanged;
-					if (game.IsFavourite) Favourites.Add(game);
+					if (IsShownAsFavourite(game)) Favourites.Add(game);
 				}
 			}
 			if (e.OldItems != null)
@@ -5469,6 +6045,8 @@ namespace LaunchPad.ViewModel
 ===== ViewModel\LibraryViewModel.cs =====
 
 
+
+using System;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -5481,7 +6059,7 @@ using LaunchPad.Services;
 namespace LaunchPad.ViewModel
 {
 
-	public partial class LibraryViewModel : ObservableObject
+	public partial class LibraryViewModel : ObservableObject, IDisposable
 	{
 		private const string EveryGameName = "Every game";
 		private const string FavouritesName = "Favourites";
@@ -5521,6 +6099,22 @@ namespace LaunchPad.ViewModel
 				game.PropertyChanged += OnGamePropertyChanged;
 
 			_gameService.Games.CollectionChanged += OnCollectionChanged;
+		}
+
+		private bool _disposed;
+
+		/// <summary>
+		/// A nézet minden megnyitáskor új VM-et kap; ha nem szednénk le az eseménykezelőket,
+		/// a régi VM-ek örökre életben maradnának és minden játékváltozásra dolgoznának.
+		/// </summary>
+		public void Dispose()
+		{
+			if (_disposed) return;
+			_disposed = true;
+
+			_gameService.Games.CollectionChanged -= OnCollectionChanged;
+			foreach (var game in _gameService.Games)
+				game.PropertyChanged -= OnGamePropertyChanged;
 		}
 
 		[RelayCommand]
@@ -5632,6 +6226,8 @@ namespace LaunchPad.ViewModel
 		}
 	}
 }
+
+
 
 
 ===== ViewModel\MacrosViewModel.cs =====
@@ -5765,8 +6361,15 @@ namespace LaunchPad.ViewModel
 
 			var progressWindow = new ScanProgressWindow();
 			progressWindow.Show();
-			await _gameService.DeepScanAndMergeAsync(new[] { dialog.FolderName }, progressWindow);
-			progressWindow.Close();
+			try
+			{
+				await _gameService.DeepScanAndMergeAsync(new[] { dialog.FolderName }, progressWindow);
+			}
+			finally
+			{
+				// Hiba esetén sem maradhat nyitva a haladásjelző ablak.
+				progressWindow.Close();
+			}
 
 			_settingsService.Current.CustomFolderLastScanUtc[dialog.FolderName] = DateTime.UtcNow;
 			_settingsService.Save();
@@ -5777,6 +6380,7 @@ namespace LaunchPad.ViewModel
 		{
 			if (SelectedFolder == null) return;
 
+			_settingsService.Current.CustomFolderLastScanUtc.Remove(SelectedFolder);
 			CustomGameFolders.Remove(SelectedFolder);
 			PersistFolders();
 		}
@@ -5791,8 +6395,14 @@ namespace LaunchPad.ViewModel
 
 			var progressWindow = new ScanProgressWindow();
 			progressWindow.Show();
-			await _gameService.DeepScanAndMergeAsync(drives, progressWindow);
-			progressWindow.Close();
+			try
+			{
+				await _gameService.DeepScanAndMergeAsync(drives, progressWindow);
+			}
+			finally
+			{
+				progressWindow.Close();
+			}
 		}
 
 		private void PersistFolders()
@@ -5802,6 +6412,7 @@ namespace LaunchPad.ViewModel
 		}
 	}
 }
+
 
 ===== ViewModel\StatisticsViewModel.cs =====
 
@@ -5818,6 +6429,7 @@ namespace LaunchPad.ViewModel
 
 
 ===== ViewModel\TitlebarVM.cs =====
+
 
 using System;
 using System.Windows;
@@ -5869,13 +6481,24 @@ namespace LaunchPad.ViewModel
 
         public TitlebarVM()
         {
-            mainwindow = Application.Current?.MainWindow;
+        }
+
+        /// <summary>
+        /// A TitleBar Loaded eseményéből hívjuk. Az Application.Current.MainWindow a VM
+        /// létrehozásakor még nem feltétlenül a valódi főablak (a scan/setup ablakok előbb
+        /// jönnek létre), ezért a tényleges ablakot a vizuális fából kérjük le.
+        /// </summary>
+        public void AttachWindow(Window? window)
+        {
+            if (window == null || ReferenceEquals(mainwindow, window)) return;
+
             if (mainwindow != null)
-            {
-                UpdateMaximBtnContent();   
-                _windowSt = mainwindow.WindowState;
-                mainwindow.StateChanged += Mainwindow_StateChanged;
-            }
+                mainwindow.StateChanged -= Mainwindow_StateChanged;
+
+            mainwindow = window;
+            WindowSt = window.WindowState;
+            UpdateMaximBtnContent();
+            window.StateChanged += Mainwindow_StateChanged;
         }
 
         private void Mainwindow_StateChanged(object? sender, EventArgs e)
@@ -5891,4 +6514,5 @@ namespace LaunchPad.ViewModel
 
 	}
 }
+
 
