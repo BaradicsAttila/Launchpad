@@ -294,7 +294,7 @@
 					</Border>
 					<TextBlock FontWeight="Bold" Margin="15" FontSize="16" VerticalAlignment="Center" Foreground="{DynamicResource AppFontColorPrimary}" Text="{Binding Name}"/>
 					<TextBlock Text="" FontFamily="{StaticResource IconsDef}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-					<Button Margin="15" HorizontalAlignment="Right" Width="100" Content="Play"/>
+					<Button Margin="15" Width="100" Content="Play"/>
                 </DockPanel>
             </Border>
 		</DataTemplate>
