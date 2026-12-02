@@ -1,4 +1,3 @@
-
 using LaunchPad.Helpers;
 using LaunchPad.Model;
 using System;
@@ -22,11 +21,14 @@ namespace LaunchPad.Services
 		// (IsRunning, TotalPlaytimeSeconds, ...) változása NEM triggerel mentést.
 		private static readonly HashSet<string> PersistedProperties = new()
 		{
+			nameof(Game.Name),
 			nameof(Game.Source),
 			nameof(Game.IsFavourite),
 			nameof(Game.IsDeleted),
 			nameof(Game.IsExcluded),
 			nameof(Game.InstallRoot),
+			nameof(Game.PlatformOverride),
+			nameof(Game.CustomIconPath),
 		};
 
 		private readonly GameStorage _storage;
@@ -493,5 +495,3 @@ namespace LaunchPad.Services
 		}
 	}
 }
-
-

@@ -1,18 +1,19 @@
-
-
 using System;
-using System.Collections.ObjectModel;
-using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Linq;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using LaunchPad.Helpers;
 using LaunchPad.Model;
 using LaunchPad.Services;
+using LaunchPad.View;
 
 namespace LaunchPad.ViewModel
 {
-
 	public partial class LibraryViewModel : ObservableObject, IDisposable
 	{
 		private const string EveryGameName = "Every game";
@@ -20,16 +21,50 @@ namespace LaunchPad.ViewModel
 		private const string DeletedName = "Deleted";
 		private const string ExcludedName = "Excluded";
 
+		// A rendezés ComboBox elemeinek sorrendje (Library.xaml).
+		private const int SortAlphabetical = 0;
+		private const int SortPlaytime = 1;
+		private const int SortRecent = 2;
+
 		private readonly GameService _gameService;
 		private readonly GameLauncher _launcher;
 
-		public ObservableCollection<Game> Games { get; }
+		private bool _disposed;
+		private bool _suspendSort;
+
+		/// <summary>
+		/// A játékok nézete: a GameService.Games gyűjtemény fölé húzott szűrt + rendezett réteg.
+		/// Élő (live shaping) nézet: ha egy játék kedvenc / törölt / kizárt lesz, vagy átnevezik,
+		/// magától a helyére kerül vagy eltűnik - nem kell kézzel újraépíteni a listát.
+		/// </summary>
+		public ListCollectionView Games { get; }
 
 		// SHOW csoport: Every game / Favourites / Deleted / Excluded
 		public FilterGroup ShowFilter { get; }
 
 		// SOURCE csoport: Steam / Epic / ...
 		public FilterGroup SourceFilter { get; }
+
+		[ObservableProperty]
+		[NotifyPropertyChangedFor(nameof(HasSearchText))]
+		private string searchText = string.Empty;
+
+		[ObservableProperty]
+		[NotifyPropertyChangedFor(nameof(SortDirectionTooltip))]
+		private int selectedSortIndex;
+
+		[ObservableProperty]
+		[NotifyPropertyChangedFor(nameof(SortDirectionTooltip))]
+		private bool sortDescending;
+
+		public bool HasSearchText => !string.IsNullOrEmpty(SearchText);
+
+		public string SortDirectionTooltip => SelectedSortIndex switch
+		{
+			SortPlaytime => SortDescending ? "Most played first (click to reverse)" : "Least played first (click to reverse)",
+			SortRecent => SortDescending ? "Newest first (click to reverse)" : "Oldest first (click to reverse)",
+			_ => SortDescending ? "Z → A (click to reverse)" : "A → Z (click to reverse)",
+		};
 
 		public LibraryViewModel(GameService gameService, GameLauncher launcher)
 		{
@@ -44,39 +79,61 @@ namespace LaunchPad.ViewModel
 			SourceFilter = new FilterGroup(
 				new[] { "Steam", "Epic", "Ubisoft", "EA", "GOG", "Battle.net", "Other" });
 
-			ShowFilter.Changed += (_, _) => RefreshGames();
-			SourceFilter.Changed += (_, _) => RefreshGames();
+			// Saját (nem megosztott) nézet - így a Home vagy más nézetek nem látják a szűrőnket.
+			var source = new CollectionViewSource { Source = _gameService.Games };
+			Games = (ListCollectionView)source.View;
+			Games.Filter = item => item is Game game && IsVisible(game);
 
-			Games = new ObservableCollection<Game>(_gameService.Games.Where(IsVisible));
+			EnableLiveShaping();
+			ApplySort();
 
-			foreach (var game in _gameService.Games)
-				game.PropertyChanged += OnGamePropertyChanged;
-
-			_gameService.Games.CollectionChanged += OnCollectionChanged;
+			ShowFilter.Changed += (_, _) => Games.Refresh();
+			SourceFilter.Changed += (_, _) => Games.Refresh();
 		}
 
-		private bool _disposed;
+		// -------------------------------------------------------------------
+		// ÉLET­CIKLUS
+		// -------------------------------------------------------------------
 
 		/// <summary>
-		/// A nézet minden megnyitáskor új VM-et kap; ha nem szednénk le az eseménykezelőket,
-		/// a régi VM-ek örökre életben maradnának és minden játékváltozásra dolgoznának.
+		/// A nézet minden megnyitáskor új VM-et kap; leállítjuk az élő szűrést/rendezést,
+		/// hogy a régi VM-ek ne dolgozzanak tovább minden játékváltozásra.
 		/// </summary>
 		public void Dispose()
 		{
 			if (_disposed) return;
 			_disposed = true;
 
-			_gameService.Games.CollectionChanged -= OnCollectionChanged;
-			foreach (var game in _gameService.Games)
-				game.PropertyChanged -= OnGamePropertyChanged;
+			if (Games is ICollectionViewLiveShaping live)
+			{
+				if (live.CanChangeLiveFiltering) live.IsLiveFiltering = false;
+				if (live.CanChangeLiveSorting) live.IsLiveSorting = false;
+			}
+
+			Games.Filter = null;
 		}
 
-		[RelayCommand]
-		private void LaunchGame(Game? game)
+		private void EnableLiveShaping()
 		{
-			if (game == null) return;
-			_launcher.LaunchWithFeedback(game);
+			if (Games is not ICollectionViewLiveShaping live) return;
+
+			if (live.CanChangeLiveFiltering)
+			{
+				live.LiveFilteringProperties.Add(nameof(Game.IsDeleted));
+				live.LiveFilteringProperties.Add(nameof(Game.IsExcluded));
+				live.LiveFilteringProperties.Add(nameof(Game.IsFavourite));
+				live.LiveFilteringProperties.Add(nameof(Game.Platform));
+				live.LiveFilteringProperties.Add(nameof(Game.Name));
+				live.IsLiveFiltering = true;
+			}
+
+			if (live.CanChangeLiveSorting)
+				live.IsLiveSorting = true;
 		}
+
+		// -------------------------------------------------------------------
+		// SZŰRÉS + KERESÉS
+		// -------------------------------------------------------------------
 
 		private bool IsVisible(Game game)
 		{
@@ -98,14 +155,98 @@ namespace LaunchPad.ViewModel
 			var selected = SourceFilter.SelectedNames;
 			if (selected.Count > 0 && !selected.Contains(game.Platform)) return false;
 
+			// 3) Keresés a névben (kis/nagybetű és ékezet nélkül: "witcher" megtalálja a "Witcher"-t,
+			//    "arpad" az "Árpád"-ot).
+			var text = SearchText.Trim();
+			if (text.Length > 0)
+			{
+				int index = CultureInfo.CurrentCulture.CompareInfo.IndexOf(
+					game.Name ?? string.Empty,
+					text,
+					CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace);
+
+				if (index < 0) return false;
+			}
+
 			return true;
 		}
 
-		private void RefreshGames()
+		partial void OnSearchTextChanged(string value)
 		{
-			Games.Clear();
-			foreach (var game in _gameService.Games.Where(IsVisible))
-				Games.Add(game);
+			Games.Refresh();
+		}
+
+		[RelayCommand]
+		private void ClearSearch()
+		{
+			SearchText = string.Empty;
+		}
+
+		// -------------------------------------------------------------------
+		// RENDEZÉS
+		// -------------------------------------------------------------------
+
+		partial void OnSelectedSortIndexChanged(int value)
+		{
+			// Új rendezési mód: az "természetes" irány beállítása
+			// (ABC: A-Z, játékidő / utoljára játszott: a legtöbb / legújabb elöl).
+			_suspendSort = true;
+			try { SortDescending = value != SortAlphabetical; }
+			finally { _suspendSort = false; }
+
+			ApplySort();
+		}
+
+		partial void OnSortDescendingChanged(bool value)
+		{
+			if (_suspendSort) return;
+			ApplySort();
+		}
+
+		[RelayCommand]
+		private void ToggleSortDirection()
+		{
+			SortDescending = !SortDescending;
+		}
+
+		private void ApplySort()
+		{
+			var direction = SortDescending ? ListSortDirection.Descending : ListSortDirection.Ascending;
+
+			string property = SelectedSortIndex switch
+			{
+				SortPlaytime => nameof(Game.TotalPlaytimeSeconds),
+				SortRecent => nameof(Game.LastPlayedUtc),
+				_ => nameof(Game.Name),
+			};
+
+			using (Games.DeferRefresh())
+			{
+				Games.SortDescriptions.Clear();
+				Games.SortDescriptions.Add(new SortDescription(property, direction));
+
+				// Egyenlőség esetén (pl. sosem játszott játékok) ABC sorrend.
+				if (property != nameof(Game.Name))
+					Games.SortDescriptions.Add(new SortDescription(nameof(Game.Name), ListSortDirection.Ascending));
+
+				if (Games is ICollectionViewLiveShaping live && live.CanChangeLiveSorting)
+				{
+					live.LiveSortingProperties.Clear();
+					live.LiveSortingProperties.Add(property);
+					live.LiveSortingProperties.Add(nameof(Game.Name));
+				}
+			}
+		}
+
+		// -------------------------------------------------------------------
+		// PARANCSOK (kártya gombjai + a 3 pontos menü)
+		// -------------------------------------------------------------------
+
+		[RelayCommand]
+		private void LaunchGame(Game? game)
+		{
+			if (game == null) return;
+			_launcher.LaunchWithFeedback(game);
 		}
 
 		[RelayCommand]
@@ -146,39 +287,53 @@ namespace LaunchPad.ViewModel
 			_gameService.ChangeGameExecutable(game, dialog.FileName);
 		}
 
-		private void OnGamePropertyChanged(object? sender, PropertyChangedEventArgs e)
+		/// <summary>
+		/// Név, ikon és platform szerkesztése (ha a scanner rosszul olvasta be).
+		/// A módosítás a PropertyChanged-en keresztül magától mentődik (lásd GameService.PersistedProperties).
+		/// </summary>
+		[RelayCommand]
+		private void EditGame(Game? game)
 		{
-			if (e.PropertyName != nameof(Game.IsDeleted)
-			 && e.PropertyName != nameof(Game.IsExcluded)
-			 && e.PropertyName != nameof(Game.IsFavourite)
-			 && e.PropertyName != nameof(Game.Source)) return;
-			if (sender is not Game game) return;
+			if (game == null) return;
 
-			if (!IsVisible(game)) Games.Remove(game);
-			else if (!Games.Contains(game)) Games.Add(game);
+			var window = new EditGameWindow(game)
+			{
+				Owner = Application.Current.MainWindow
+			};
+
+			if (window.ShowDialog() != true) return;
+
+			game.Name = window.GameName;
+			game.PlatformOverride = window.PlatformOverride;
+			game.CustomIconPath = window.CustomIconPath;
 		}
 
-		private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+		[RelayCommand]
+		private void OpenLocation(Game? game)
 		{
-			if (e.NewItems != null)
-			{
-				foreach (Game game in e.NewItems)
-				{
-					game.PropertyChanged += OnGamePropertyChanged;
-					if (IsVisible(game)) Games.Add(game);
-				}
-			}
+			if (game == null) return;
 
-			if (e.OldItems != null)
+			var exe = PathHelper.NormalizeFile(game.Source);
+			if (exe == null) return;
+
+			try
 			{
-				foreach (Game game in e.OldItems)
+				if (File.Exists(exe))
 				{
-					game.PropertyChanged -= OnGamePropertyChanged;
-					Games.Remove(game);
+					// Megnyitja az Explorert, és kijelöli az exe-t.
+					Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{exe}\"") { UseShellExecute = true });
+					return;
 				}
+
+				// Az exe már nincs meg (deleted) - a mappa még meglehet.
+				var folder = Path.GetDirectoryName(exe);
+				if (folder != null && Directory.Exists(folder))
+					Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"[Library] OpenLocation hiba: {ex.Message}");
 			}
 		}
 	}
 }
-
-

@@ -1,15 +1,8 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using System.Windows;
+using System;
+using System.ComponentModel;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
+using LaunchPad.ViewModel;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LaunchPad.View
 {
@@ -21,6 +14,13 @@ namespace LaunchPad.View
         public LeftMenu()
         {
             InitializeComponent();
+
+            // A menü DataContext-je a MainPageVM (a menüpontok kijelölése), ezért a "Now Playing"
+            // panel saját VM-et kap, csak a panel Border-jére állítva.
+            // A tervezőben (Visual Studio designer) nincs DI konténer.
+            if (DesignerProperties.GetIsInDesignMode(this)) return;
+
+            NowPlayingPanel.DataContext = App.ServiceProvider.GetRequiredService<NowPlayingViewModel>();
         }
     }
 }

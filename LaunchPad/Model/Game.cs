@@ -15,7 +15,10 @@ namespace LaunchPad.Model
 {
 	public partial class Game : ObservableObject
 	{
-		public string Name { get; init; }
+		// A név mostantól szerkeszthető (Edit details), ezért ObservableProperty.
+		// A JSON-ban továbbra is "Name" néven szerepel, a [JsonConstructor] is ezt várja.
+		[ObservableProperty]
+		private string name;
 
 		[ObservableProperty]
 		private string source;
@@ -34,6 +37,19 @@ namespace LaunchPad.Model
 		[ObservableProperty]
 		private string? installRoot;
 
+		/// <summary>
+		/// Kézzel beállított platform (Steam / Epic / ...). Null = automatikus felismerés az exe útvonalából.
+		/// Akkor kell, ha a scanner rosszul találta ki.
+		/// </summary>
+		[ObservableProperty]
+		private string? platformOverride;
+
+		/// <summary>
+		/// Kézzel választott ikon (kép vagy exe útvonala). Null = az exe saját ikonja.
+		/// </summary>
+		[ObservableProperty]
+		private string? customIconPath;
+
 		public List<Session> Sessions { get; set; } = new();
 		[JsonIgnore]
 		public int TotalPlaytimeSeconds => Sessions.Sum(s => s.DurationSeconds);
@@ -44,8 +60,15 @@ namespace LaunchPad.Model
 			? Sessions.Max(s => s.EndedAt)
 			: null;
 
+		/// <summary>Az exe útvonalából felismert platform (a kézi felülírástól függetlenül).</summary>
 		[JsonIgnore]
-		public string Platform => DetectPlatform(Source);
+		public string DetectedPlatform => DetectPlatform(Source);
+
+		/// <summary>A ténylegesen használt platform: a kézi beállítás, vagy ha nincs, az automatikus.</summary>
+		[JsonIgnore]
+		public string Platform => string.IsNullOrWhiteSpace(PlatformOverride)
+			? DetectPlatform(Source)
+			: PlatformOverride;
 
 		private static string DetectPlatform(string? path)
 		{
@@ -80,6 +103,21 @@ namespace LaunchPad.Model
 				return formatted;
 			}
 		}
+
+		/// <summary>Az összes játékidő szépen kiírva, pl. "618h 49m" (Epic-stílus). Ha nincs játékidő: "—".</summary>
+		[JsonIgnore]
+		public string TotalPlaytimeFormatted => FormatDuration(TotalPlaytimeSeconds);
+
+		public static string FormatDuration(int seconds)
+		{
+			if (seconds <= 0) return "—";
+
+			var span = TimeSpan.FromSeconds(seconds);
+			if (span.TotalHours >= 1) return $"{(int)span.TotalHours}h {span.Minutes}m";
+			if (span.TotalMinutes >= 1) return $"{span.Minutes}m";
+			return $"{span.Seconds}s";
+		}
+
 		[JsonIgnore]
 		public int AverageSessionSeconds
 		{
@@ -149,11 +187,23 @@ namespace LaunchPad.Model
 			{
 				if (!_iconLoaded)
 				{
-					_icon = LaunchPad.Helpers.IconHelper.GetIcon(Source, 128);
+					_icon = LoadIcon();
 					_iconLoaded = true;
 				}
 				return _icon;
 			}
+		}
+
+		/// <summary>Előbb a kézzel választott ikon, ha az nincs / nem tölthető be, az exe saját ikonja.</summary>
+		private ImageSource? LoadIcon()
+		{
+			if (!string.IsNullOrWhiteSpace(CustomIconPath))
+			{
+				var custom = IconHelper.GetCustomIcon(CustomIconPath, 128);
+				if (custom != null) return custom;
+			}
+
+			return IconHelper.GetIcon(Source, 128);
 		}
 
 		/// <summary>A jelenleg futó session (nem szerializálódik, a monitor állítja vissza induláskor az IsOpen alapján).</summary>
@@ -169,17 +219,62 @@ namespace LaunchPad.Model
 			? $"Played {this.LastPlayedFormatted}"
 			: "Never played";
 
+		/// <summary>
+		/// A LeftMenu "Now Playing" listájának második sora: futó játéknál az aktuális session hossza
+		/// ("Playing for: 45m"), különben az utolsó játék ideje ("Last played: 2 hours ago").
+		/// </summary>
+		[JsonIgnore]
+		public string RecentStatusLabel
+		{
+			get
+			{
+				var session = ActiveSession;
+				if (session != null)
+				{
+					int seconds = session.DurationSeconds;
+					return seconds < 1 ? "Just started" : $"Playing for: {FormatDuration(seconds)}";
+				}
+
+				return LastPlayedUtc.HasValue
+					? $"Last played: {LastPlayedFormatted}"
+					: "Never played";
+			}
+		}
+
+		/// <summary>
+		/// A relatív időket ("2 hours ago") csak akkor számolja újra a UI, ha szólunk neki -
+		/// a NowPlayingViewModel időzítője hívja rendszeresen, hogy a felirat ne ragadjon be ("Just now" örökre).
+		/// </summary>
+		public void RefreshRelativeTimes()
+		{
+			OnPropertyChanged(nameof(LastPlayedFormatted));
+			OnPropertyChanged(nameof(LastPlayedLabel));
+			OnPropertyChanged(nameof(RecentStatusLabel));
+		}
+
 		partial void OnSourceChanged(string value)
 		{
 			_iconLoaded = false;
 			OnPropertyChanged(nameof(Icon));
 			OnPropertyChanged(nameof(IsGame));
 			OnPropertyChanged(nameof(Platform));
+			OnPropertyChanged(nameof(DetectedPlatform));
 
 			// Ha az exe kikerült a telepítési mappából (pl. "Change exe path"),
 			// a régi InstallRoot hibás lenne - inkább eldobjuk, a scan újra kitöltheti.
 			if (!string.IsNullOrEmpty(InstallRoot) && !PathHelper.IsUnderDirectory(InstallRoot, value))
 				InstallRoot = null;
+		}
+
+		partial void OnPlatformOverrideChanged(string? value)
+		{
+			OnPropertyChanged(nameof(Platform));
+		}
+
+		partial void OnCustomIconPathChanged(string? value)
+		{
+			_iconLoaded = false;
+			OnPropertyChanged(nameof(Icon));
 		}
 
 		// -------------------------------------------------------------------
@@ -251,10 +346,12 @@ namespace LaunchPad.Model
 		{
 			OnPropertyChanged(nameof(IsRunning));
 			OnPropertyChanged(nameof(TotalPlaytimeSeconds));
+			OnPropertyChanged(nameof(TotalPlaytimeFormatted));
 			OnPropertyChanged(nameof(LaunchCount));
 			OnPropertyChanged(nameof(LastPlayedUtc));
 			OnPropertyChanged(nameof(LastPlayedFormatted));
 			OnPropertyChanged(nameof(LastPlayedLabel));
+			OnPropertyChanged(nameof(RecentStatusLabel));
 			OnPropertyChanged(nameof(AverageSessionSeconds));
 			OnPropertyChanged(nameof(Last24hPlaytimeSeconds));
 			OnPropertyChanged(nameof(LastWeekPlaytimeSeconds));
@@ -275,27 +372,11 @@ namespace LaunchPad.Model
 			string lower = exepath.ToLowerInvariant();
 			return GamePlatformPaths.Any(p => lower.Contains(p));
 		}
-		private static ImageSource? ExtractIcon(string? exePath)
-		{
-			if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath))
-				return null;
 
-			try
-			{
-				using var icon = System.Drawing.Icon.ExtractAssociatedIcon(exePath);
-				if (icon == null) return null;
-
-				return Imaging.CreateBitmapSourceFromHIcon(
-					icon.Handle,
-					System.Windows.Int32Rect.Empty,
-					BitmapSizeOptions.FromEmptyOptions());
-			}
-			catch { return null; }
-		}
 		[JsonConstructor]
 		public Game(string name, string source, bool isFavourite, bool isDeleted, List<Session>? sessions)
 		{
-			Name = name;
+			this.name = name;
 			this.source = source;
 			this.isFavourite = isFavourite;
 			this.isDeleted = isDeleted;

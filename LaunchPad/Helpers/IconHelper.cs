@@ -1,4 +1,3 @@
-
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -57,6 +56,32 @@ namespace LaunchPad.Helpers
 			return GetShellIcon(exePath, size) ?? GetLegacyIcon(exePath);
 		}
 
+		/// <summary>
+		/// Kézzel választott ikon betöltése: kép (png/jpg/ico/bmp) vagy exe (abból kiolvassa az ikont).
+		/// Null, ha a fájl nincs meg vagy nem használható.
+		/// </summary>
+		public static ImageSource? GetCustomIcon(string? path, int size = 128)
+		{
+			if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+
+			try
+			{
+				if (string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase))
+					return GetIcon(path, size);
+
+				var bitmap = new BitmapImage();
+				bitmap.BeginInit();
+				bitmap.CacheOption = BitmapCacheOption.OnLoad;   // nem zárolja a fájlt
+				bitmap.CreateOptions = BitmapCreateOptions.IgnoreImageCache;
+				bitmap.DecodePixelWidth = 256;
+				bitmap.UriSource = new Uri(path);
+				bitmap.EndInit();
+				bitmap.Freeze();
+				return bitmap;
+			}
+			catch { return null; }
+		}
+
 		private static ImageSource? GetShellIcon(string exePath, int size)
 		{
 			IntPtr hBitmap = IntPtr.Zero;
@@ -110,4 +135,3 @@ namespace LaunchPad.Helpers
 		}
 	}
 }
-

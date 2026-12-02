@@ -1,0 +1,175 @@
+<!--
+=====================================================================
+ LeftMenu.xaml - 2 DARAB BEMÁSOLNIVALÓ (a többi részét NE írd felül,
+ mert a Phosphor ikon-karakterek a menüpontokban megmaradnak így)
+=====================================================================
+
+ 1) A <UserControl.Resources> VÉGÉRE (az utolsó </Style> után, a
+    </UserControl.Resources> elé) másold be az "A" blokkot.
+
+ 2) A régi "Now Playing" Border-t (ami így kezdődik:
+    <Border Grid.Row="2" VerticalAlignment="Bottom" ... )
+    a </Border>-ig együtt TÖRÖLD, és a helyére másold be a "B" blokkot.
+
+ 3) App.xaml.cs -> StartAsync(), a többi AddSingleton mellé:
+        services.AddSingleton<NowPlayingViewModel>();
+=====================================================================
+-->
+
+<!-- ===================== A) RESOURCES ===================== -->
+
+<!-- Státusz kör: alapból PIROS, ha fut játék -> ZÖLD -->
+<Style x:Key="NowPlayingDotStyle" TargetType="Ellipse">
+	<Setter Property="Width" Value="8"/>
+	<Setter Property="Height" Value="8"/>
+	<Setter Property="VerticalAlignment" Value="Center"/>
+	<Setter Property="Fill" Value="#E5484D"/>
+	<Style.Triggers>
+		<DataTrigger Binding="{Binding HasRunningGame}" Value="True">
+			<Setter Property="Fill" Value="LimeGreen"/>
+		</DataTrigger>
+	</Style.Triggers>
+</Style>
+
+<!-- Státusz szöveg: alapból "Not playing", ha fut játék -> "Now Playing" -->
+<Style x:Key="NowPlayingTextStyle" TargetType="TextBlock">
+	<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+	<Setter Property="Margin" Value="6 0 0 0"/>
+	<Setter Property="VerticalAlignment" Value="Center"/>
+	<Setter Property="Text" Value="Not playing"/>
+	<Style.Triggers>
+		<DataTrigger Binding="{Binding HasRunningGame}" Value="True">
+			<Setter Property="Text" Value="Now Playing"/>
+		</DataTrigger>
+	</Style.Triggers>
+</Style>
+
+<!-- "Nincs még játszott játék" felirat: csak üres listánál látszik -->
+<Style x:Key="NowPlayingEmptyStyle" TargetType="TextBlock">
+	<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+	<Setter Property="Opacity" Value="0.6"/>
+	<Setter Property="FontSize" Value="11"/>
+	<Setter Property="Margin" Value="12 4 12 0"/>
+	<Setter Property="TextWrapping" Value="Wrap"/>
+	<Setter Property="Visibility" Value="Collapsed"/>
+	<Style.Triggers>
+		<DataTrigger Binding="{Binding HasRecentGames}" Value="False">
+			<Setter Property="Visibility" Value="Visible"/>
+		</DataTrigger>
+	</Style.Triggers>
+</Style>
+
+<!-- Kerek Play gomb a lista soraiban (a háromszög Path, nem font - nem függ az ikonfonttól) -->
+<Style x:Key="MiniPlayButtonStyle" TargetType="Button">
+	<Setter Property="Width" Value="26"/>
+	<Setter Property="Height" Value="26"/>
+	<Setter Property="Cursor" Value="Hand"/>
+	<Setter Property="ToolTip" Value="Play"/>
+	<Setter Property="Focusable" Value="False"/>
+	<Setter Property="Template">
+		<Setter.Value>
+			<ControlTemplate TargetType="Button">
+				<Border x:Name="Bd" CornerRadius="13" Background="{DynamicResource AppBorderColorPrimary}">
+					<Path Data="M0,0 L9,5.5 L0,11 Z"
+						  Fill="{DynamicResource AppFontColorPrimary}"
+						  Width="9" Height="11"
+						  Stretch="Uniform"
+						  Margin="2 0 0 0"
+						  HorizontalAlignment="Center"
+						  VerticalAlignment="Center"/>
+				</Border>
+				<ControlTemplate.Triggers>
+					<Trigger Property="IsMouseOver" Value="True">
+						<Setter TargetName="Bd" Property="Background" Value="{DynamicResource AppFontColorSecondary}"/>
+					</Trigger>
+					<Trigger Property="IsPressed" Value="True">
+						<Setter TargetName="Bd" Property="Opacity" Value="0.8"/>
+					</Trigger>
+				</ControlTemplate.Triggers>
+			</ControlTemplate>
+		</Setter.Value>
+	</Setter>
+</Style>
+
+<!-- Egy sor a listában -->
+<DataTemplate x:Key="RecentGameTemplate">
+	<Border x:Name="Row" CornerRadius="6" Margin="6 0 6 2" Padding="4" Background="Transparent">
+		<Grid>
+			<Grid.ColumnDefinitions>
+				<ColumnDefinition Width="Auto"/>
+				<ColumnDefinition Width="*"/>
+				<ColumnDefinition Width="Auto"/>
+			</Grid.ColumnDefinitions>
+
+			<Border Width="30" Height="30" CornerRadius="5" Margin="0 0 8 0">
+				<Border.Background>
+					<ImageBrush ImageSource="{Binding Icon}" Stretch="UniformToFill"/>
+				</Border.Background>
+			</Border>
+
+			<StackPanel Grid.Column="1" VerticalAlignment="Center">
+				<TextBlock Text="{Binding Name}"
+						   FontSize="12"
+						   TextTrimming="CharacterEllipsis"
+						   Foreground="{DynamicResource AppFontColorPrimary}"/>
+				<TextBlock Text="{Binding RecentStatusLabel}"
+						   FontSize="10"
+						   FontWeight="ExtraLight"
+						   TextTrimming="CharacterEllipsis"
+						   Foreground="{DynamicResource AppFontColorPrimary}"/>
+			</StackPanel>
+
+			<Button x:Name="PlayButton"
+					Grid.Column="2"
+					Margin="6 0 2 0"
+					Style="{StaticResource MiniPlayButtonStyle}"
+					Command="{Binding DataContext.LaunchCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+					CommandParameter="{Binding}"/>
+		</Grid>
+	</Border>
+
+	<DataTemplate.Triggers>
+		<Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+			<Setter TargetName="Row" Property="Background" Value="#18FFFFFF"/>
+		</Trigger>
+		<!-- A most futó játék sora kiemelt, és nincs rajta Play gomb -->
+		<DataTrigger Binding="{Binding IsRunning}" Value="True">
+			<Setter TargetName="Row" Property="Background" Value="{DynamicResource AppSelectedMenuItemBackground}"/>
+			<Setter TargetName="PlayButton" Property="Visibility" Value="Collapsed"/>
+		</DataTrigger>
+	</DataTemplate.Triggers>
+</DataTemplate>
+
+
+<!-- ===================== B) A PANEL (a régi Now Playing Border helyére) ===================== -->
+
+<Border x:Name="NowPlayingPanel"
+		Grid.Row="2"
+		Background="{DynamicResource AppMenuBackgroundSecondary}"
+		Margin="10 10 10 10"
+		CornerRadius="10"
+		BorderThickness="1"
+		BorderBrush="{DynamicResource AppBorderColorSecondary}">
+	<Grid>
+		<Grid.RowDefinitions>
+			<RowDefinition Height="Auto"/>
+			<RowDefinition Height="*"/>
+		</Grid.RowDefinitions>
+
+		<!-- Fejléc: kör + "Now Playing" / "Not playing" -->
+		<StackPanel Orientation="Horizontal" Margin="12 10 12 8">
+			<Ellipse Style="{StaticResource NowPlayingDotStyle}"/>
+			<TextBlock Style="{StaticResource NowPlayingTextStyle}"/>
+		</StackPanel>
+
+		<!-- A legutóbb játszott játékok, legfelül a most futó / legutóbbi -->
+		<ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+			<StackPanel>
+				<ItemsControl ItemsSource="{Binding RecentGames}"
+							  ItemTemplate="{StaticResource RecentGameTemplate}"/>
+				<TextBlock Style="{StaticResource NowPlayingEmptyStyle}"
+						   Text="No games played yet. Launch a game and it will show up here."/>
+			</StackPanel>
+		</ScrollViewer>
+	</Grid>
+</Border>

@@ -78,6 +78,7 @@ namespace LaunchPad
 			services.AddTransient<HomeViewModel>();
 			services.AddTransient<LibraryViewModel>();
 			services.AddTransient<SettingsViewModel>();
+			services.AddSingleton<NowPlayingViewModel>();
 
 			_serviceProvider = services.BuildServiceProvider();
 			ServiceProvider = _serviceProvider;
