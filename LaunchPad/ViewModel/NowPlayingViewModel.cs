@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
@@ -13,36 +14,35 @@ using LaunchPad.Services;
 namespace LaunchPad.ViewModel
 {
 	/// <summary>
-	/// A LeftMenu alján levő "Now Playing" panel adatai:
-	///  - RecentGames: a legutóbb játszott játékok, legfelül a most futó / legutóbbi;
-	///  - HasRunningGame: igaz, ha épp fut valamelyik játék (zöld kör "Now Playing"),
-	///    különben hamis (piros kör "Not playing").
+	/// A LeftMenu két játék-paneljének adatai:
+	///  - QuickLaunchGames: a legutóbb játszott játékok (max. 6), legfelül a legutóbbi; kattintásra indíthatók;
+	///  - RunningGames: CSAK a most futó játékok ("Now Playing" panel), innen nem lehet indítani.
+	///    Ha egyik sem fut: HasRunningGame = false (piros kör + "Not playing").
 	///
 	/// Singleton: a LeftMenu az alkalmazás teljes élete alatt él, ezért nincs Dispose.
-	/// A lista nem épül újra minden változásnál: a játékok a helyükre mozognak, így nincs villogás.
+	/// A listák nem épülnek újra minden változásnál: a játékok a helyükre mozognak, így nincs villogás.
 	/// </summary>
 	public partial class NowPlayingViewModel : ObservableObject
 	{
-		// Ennyi játék látszik a listában (a többi a görgetéssel sem jelenik meg).
-		private const int MaxItems = 8;
-
-		// A "2 hours ago" jellegű feliratok ennyiként frissülnek.
-		private static readonly TimeSpan LabelRefreshInterval = TimeSpan.FromSeconds(30);
+		// A Quick Launch ennyi játékot mutat egymás alatt.
+		private const int QuickLaunchCount = 6;
 
 		private readonly GameService _gameService;
 		private readonly GameLauncher _launcher;
 		private readonly Dispatcher _dispatcher;
-		private readonly DispatcherTimer _labelTimer;
 		private bool _syncQueued;
 
-		public ObservableCollection<Game> RecentGames { get; } = new();
+		/// <summary>A legutóbb játszott játékok (Quick Launch).</summary>
+		public ObservableCollection<Game> QuickLaunchGames { get; } = new();
+
+		/// <summary>A most futó játékok (Now Playing).</summary>
+		public ObservableCollection<Game> RunningGames { get; } = new();
 
 		/// <summary>Igaz, ha épp fut játék (a fejléc kör színe és szövege ettől függ).</summary>
-		[ObservableProperty]
-		private bool hasRunningGame;
+		public bool HasRunningGame => RunningGames.Count > 0;
 
 		/// <summary>Hamis, ha még egyetlen játékot sem játszottunk (ilyenkor üres-állapot szöveg látszik).</summary>
-		public bool HasRecentGames => RecentGames.Count > 0;
+		public bool HasQuickLaunchGames => QuickLaunchGames.Count > 0;
 
 		public NowPlayingViewModel(GameService gameService, GameLauncher launcher)
 		{
@@ -54,29 +54,17 @@ namespace LaunchPad.ViewModel
 				game.PropertyChanged += OnGamePropertyChanged;
 
 			_gameService.Games.CollectionChanged += OnGamesCollectionChanged;
-			RecentGames.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasRecentGames));
+			RunningGames.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasRunningGame));
+			QuickLaunchGames.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasQuickLaunchGames));
 
-			SyncRecent();
-
-			_labelTimer = new DispatcherTimer(DispatcherPriority.Background, _dispatcher)
-			{
-				Interval = LabelRefreshInterval
-			};
-			_labelTimer.Tick += (_, _) =>
-			{
-				// A futó játék felirata ("Playing for") magától frissül a monitor miatt,
-				// a többié (pl. "Last played: 5 minutes ago") csak így.
-				foreach (var game in RecentGames.ToList())
-					if (!game.IsRunning) game.RefreshRelativeTimes();
-			};
-			_labelTimer.Start();
+			Sync();
 		}
 
 		// -------------------------------------------------------------------
 		// PARANCS
 		// -------------------------------------------------------------------
 
-		/// <summary>Játék indítása a listából. A session nyitását a GameProcessMonitor végzi.</summary>
+		/// <summary>Játék indítása a Quick Launch listából. A session nyitását a GameProcessMonitor végzi.</summary>
 		[RelayCommand]
 		private void Launch(Game? game)
 		{
@@ -103,7 +91,7 @@ namespace LaunchPad.ViewModel
 
 		private void OnGamePropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
-			// Csak azok a változások számítanak, amik a lista tartalmát / sorrendjét érintik.
+			// Csak azok a változások számítanak, amik a listák tartalmát / sorrendjét érintik.
 			if (e.PropertyName != nameof(Game.IsRunning)
 			 && e.PropertyName != nameof(Game.LastPlayedUtc)
 			 && e.PropertyName != nameof(Game.IsDeleted)
@@ -124,47 +112,57 @@ namespace LaunchPad.ViewModel
 			_dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
 			{
 				_syncQueued = false;
-				SyncRecent();
+				Sync();
 			}));
 		}
 
 		// -------------------------------------------------------------------
-		// LISTA SZINKRONIZÁLÁSA
+		// LISTÁK SZINKRONIZÁLÁSA
 		// -------------------------------------------------------------------
 
 		private static bool IsListed(Game game) =>
 			!game.IsExcluded && !game.IsDeleted && game.LastPlayedUtc.HasValue;
 
-		/// <summary>
-		/// Kiszámolja, mi kerüljön a listába (a futók legelöl, utána az utoljára játszottak),
-		/// majd a meglévő gyűjteményt ehhez igazítja Move/Insert/Remove hívásokkal.
-		/// </summary>
-		private void SyncRecent()
+		private void Sync()
 		{
-			var desired = _gameService.Games
-				.Where(IsListed)
+			var listed = _gameService.Games.Where(IsListed).ToList();
+
+			// Quick Launch: a futók legelöl, utána az utoljára játszottak (max. 6).
+			var quick = listed
 				.OrderByDescending(g => g.IsRunning)
 				.ThenByDescending(g => g.LastPlayedUtc)
 				.ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
-				.Take(MaxItems)
+				.Take(QuickLaunchCount)
 				.ToList();
 
+			// Now Playing: csak amelyik épp fut.
+			var running = listed
+				.Where(g => g.IsRunning)
+				.OrderByDescending(g => g.LastPlayedUtc)
+				.ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
+				.ToList();
+
+			SyncCollection(QuickLaunchGames, quick);
+			SyncCollection(RunningGames, running);
+		}
+
+		/// <summary>A meglévő gyűjteményt a kívánt listához igazítja Move/Insert/Remove hívásokkal.</summary>
+		private static void SyncCollection(ObservableCollection<Game> target, List<Game> desired)
+		{
 			for (int i = 0; i < desired.Count; i++)
 			{
 				var game = desired[i];
 
-				if (i < RecentGames.Count && ReferenceEquals(RecentGames[i], game))
+				if (i < target.Count && ReferenceEquals(target[i], game))
 					continue;
 
-				int existing = RecentGames.IndexOf(game);
-				if (existing >= 0) RecentGames.Move(existing, i);
-				else RecentGames.Insert(i, game);
+				int existing = target.IndexOf(game);
+				if (existing >= 0) target.Move(existing, i);
+				else target.Insert(i, game);
 			}
 
-			while (RecentGames.Count > desired.Count)
-				RecentGames.RemoveAt(RecentGames.Count - 1);
-
-			HasRunningGame = desired.Any(g => g.IsRunning);
+			while (target.Count > desired.Count)
+				target.RemoveAt(target.Count - 1);
 		}
 	}
 }

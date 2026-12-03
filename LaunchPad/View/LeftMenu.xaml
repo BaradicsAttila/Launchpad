@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="LaunchPad.View.LeftMenu"
+<UserControl x:Class="LaunchPad.View.LeftMenu"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
@@ -8,279 +8,282 @@
              mc:Ignorable="d" 
              d:DesignHeight="900" d:DesignWidth="235">
 
-    <UserControl.Resources>
-        <Style TargetType="RadioButton">
-            <Setter Property="FontSize" Value="20"/>
-            <Setter Property="Margin" Value="20 10 20 0"/>
+	<UserControl.Resources>
+		<Style TargetType="RadioButton">
+			<Setter Property="FontSize" Value="20"/>
+			<Setter Property="Margin" Value="20 10 20 0"/>
             <Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="BorderBg" Background="Transparent" CornerRadius="10">
-                            <ContentPresenter Margin="10 10"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="BorderBg" Property="Background" Value="{DynamicResource AppSelectedMenuItemBackground}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="Icons" TargetType="Run">
-            <Setter Property="FontFamily" Value="{StaticResource IconsDef}"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=RadioButton}}" Value="True">
-                    <Setter Property="FontFamily" Value="{StaticResource IconsFill}"/>
+			<Setter Property="Template">
+				<Setter.Value>
+					<ControlTemplate TargetType="RadioButton">
+						<Border x:Name="BorderBg" Background="Transparent" CornerRadius="10">
+							<ContentPresenter Margin="10 10"/>
+						</Border>
+						<ControlTemplate.Triggers>
+							<Trigger Property="IsChecked" Value="True">
+								<Setter TargetName="BorderBg" Property="Background" Value="{DynamicResource AppSelectedMenuItemBackground}"/>
+							</Trigger>
+						</ControlTemplate.Triggers>
+					</ControlTemplate>
+				</Setter.Value>
+			</Setter>
+		</Style>
+		<Style x:Key="Icons" TargetType="Run">
+			<Setter Property="FontFamily" Value="{StaticResource IconsDef}"/>
+			<Style.Triggers>
+				<DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=RadioButton}}" Value="True">
+					<Setter Property="FontFamily" Value="{StaticResource IconsFill}"/>
                     <Setter Property="Foreground" Value="{DynamicResource AppFontColorSecondary}"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
-        <Style x:Key="QuickLabel" TargetType="Label">
+				</DataTrigger>
+			</Style.Triggers>
+		</Style>
+		<Style x:Key="QuickLabel" TargetType="Label">
             <Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
-            <Setter Property="FontSize" Value="12"/>
-        </Style>
-        <Style TargetType="WrapPanel">
-            <Setter Property="Margin" Value="0 15 0 0"/>
-        </Style>
-        <Style x:Key="QImgB" TargetType="Border">
-            <Setter Property="CornerRadius" Value="5"/>
-            <Setter Property="Margin" Value="10 0 5 0"/>
-            <Setter Property="Width" Value="30"/>
-            <Setter Property="Height" Value="30"/>
-        </Style>
+			<Setter Property="FontSize" Value="12"/>
+		</Style>
+		<Style TargetType="WrapPanel">
+			<Setter Property="Margin" Value="0 15 0 0"/>
+		</Style>
+		<Style x:Key="QImgB" TargetType="Border">
+			<Setter Property="CornerRadius" Value="5"/>
+			<Setter Property="Margin" Value="10 0 5 0"/>
+			<Setter Property="Width" Value="30"/>
+			<Setter Property="Height" Value="30"/>
+		</Style>
 
-        <!-- ===================== A) RESOURCES ===================== -->
+		<!-- ===================== QUICK LAUNCH + NOW PLAYING ===================== -->
 
-        <!-- Státusz kör: alapból PIROS, ha fut játék -> ZÖLD -->
-        <Style x:Key="NowPlayingDotStyle" TargetType="Ellipse">
-            <Setter Property="Width" Value="8"/>
-            <Setter Property="Height" Value="8"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Fill" Value="#E5484D"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding HasRunningGame}" Value="True">
-                    <Setter Property="Fill" Value="LimeGreen"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
+		<!-- Státusz kör (Now Playing): alapból PIROS, ha fut játék -> ZÖLD -->
+		<Style x:Key="NowPlayingDotStyle" TargetType="Ellipse">
+			<Setter Property="Width" Value="8"/>
+			<Setter Property="Height" Value="8"/>
+			<Setter Property="VerticalAlignment" Value="Center"/>
+			<Setter Property="Fill" Value="#E5484D"/>
+			<Style.Triggers>
+				<DataTrigger Binding="{Binding HasRunningGame}" Value="True">
+					<Setter Property="Fill" Value="LimeGreen"/>
+				</DataTrigger>
+			</Style.Triggers>
+		</Style>
 
-        <!-- Státusz szöveg: alapból "Not playing", ha fut játék -> "Now Playing" -->
-        <Style x:Key="NowPlayingTextStyle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
-            <Setter Property="Margin" Value="6 0 0 0"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Text" Value="Not playing"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding HasRunningGame}" Value="True">
-                    <Setter Property="Text" Value="Now Playing"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
+		<!-- Státusz szöveg: alapból "Not playing", ha fut játék -> "Now Playing" -->
+		<Style x:Key="NowPlayingTextStyle" TargetType="TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+			<Setter Property="Margin" Value="6 0 0 0"/>
+			<Setter Property="VerticalAlignment" Value="Center"/>
+			<Setter Property="Text" Value="Not playing"/>
+			<Style.Triggers>
+				<DataTrigger Binding="{Binding HasRunningGame}" Value="True">
+					<Setter Property="Text" Value="Now Playing"/>
+				</DataTrigger>
+			</Style.Triggers>
+		</Style>
 
-        <!-- "Nincs még játszott játék" felirat: csak üres listánál látszik -->
-        <Style x:Key="NowPlayingEmptyStyle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
-            <Setter Property="Opacity" Value="0.6"/>
-            <Setter Property="FontSize" Value="11"/>
-            <Setter Property="Margin" Value="12 4 12 0"/>
-            <Setter Property="TextWrapping" Value="Wrap"/>
-            <Setter Property="Visibility" Value="Collapsed"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding HasRecentGames}" Value="False">
-                    <Setter Property="Visibility" Value="Visible"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
+		<!-- "Nem fut semmi" felirat: csak akkor látszik, ha egy játék sem fut -->
+		<Style x:Key="NowPlayingEmptyStyle" TargetType="TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+			<Setter Property="Opacity" Value="0.6"/>
+			<Setter Property="FontSize" Value="11"/>
+			<Setter Property="Margin" Value="12 2 12 0"/>
+			<Setter Property="TextWrapping" Value="Wrap"/>
+			<Setter Property="Visibility" Value="Collapsed"/>
+			<Style.Triggers>
+				<DataTrigger Binding="{Binding HasRunningGame}" Value="False">
+					<Setter Property="Visibility" Value="Visible"/>
+				</DataTrigger>
+			</Style.Triggers>
+		</Style>
 
-        <!-- Kerek Play gomb a lista soraiban (a háromszög Path, nem font - nem függ az ikonfonttól) -->
-        <Style x:Key="MiniPlayButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="26"/>
-            <Setter Property="Height" Value="26"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="ToolTip" Value="Play"/>
-            <Setter Property="Focusable" Value="False"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" CornerRadius="13" Background="{DynamicResource AppBorderColorPrimary}">
-                            <Path Data="M0,0 L9,5.5 L0,11 Z"
-								  Fill="{DynamicResource AppFontColorPrimary}"
-								  Width="9" Height="11"
-								  Stretch="Uniform"
-								  Margin="2 0 0 0"
-								  HorizontalAlignment="Center"
-								  VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AppFontColorSecondary}"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.8"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+		<!-- "Nincs még játszott játék" felirat a Quick Launchban: csak üres listánál látszik -->
+		<Style x:Key="QuickLaunchEmptyStyle" TargetType="TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+			<Setter Property="Opacity" Value="0.6"/>
+			<Setter Property="FontSize" Value="11"/>
+			<Setter Property="Margin" Value="12 6 12 0"/>
+			<Setter Property="TextWrapping" Value="Wrap"/>
+			<Setter Property="Visibility" Value="Collapsed"/>
+			<Style.Triggers>
+				<DataTrigger Binding="{Binding HasQuickLaunchGames}" Value="False">
+					<Setter Property="Visibility" Value="Visible"/>
+				</DataTrigger>
+			</Style.Triggers>
+		</Style>
 
-        <!-- Egy sor a listában -->
-        <DataTemplate x:Key="RecentGameTemplate">
-            <Border x:Name="Row" CornerRadius="6" Margin="6 0 6 2" Padding="4" Background="Transparent">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
+		<!-- Quick Launch sor: teljes szélességű, átlátszó gomb, hoverre kiemelés -->
+		<Style x:Key="QuickLaunchButtonStyle" TargetType="Button">
+			<Setter Property="OverridesDefaultStyle" Value="True"/>
+			<Setter Property="Cursor" Value="Hand"/>
+			<Setter Property="Focusable" Value="False"/>
+			<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+			<Setter Property="Template">
+				<Setter.Value>
+					<ControlTemplate TargetType="Button">
+						<Border x:Name="Bd" CornerRadius="6" Background="Transparent" Padding="0 3">
+							<ContentPresenter HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+						</Border>
+						<ControlTemplate.Triggers>
+							<Trigger Property="IsMouseOver" Value="True">
+								<Setter TargetName="Bd" Property="Background" Value="#18FFFFFF"/>
+							</Trigger>
+							<Trigger Property="IsPressed" Value="True">
+								<Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
+							</Trigger>
+						</ControlTemplate.Triggers>
+					</ControlTemplate>
+				</Setter.Value>
+			</Setter>
+		</Style>
 
-                    <Border Width="30" Height="30" CornerRadius="5" Margin="0 0 8 0">
-                        <Border.Background>
-                            <ImageBrush ImageSource="{Binding Icon}" Stretch="UniformToFill"/>
-                        </Border.Background>
-                    </Border>
+		<!-- Quick Launch egy sora: ikon + név (+ zöld pont, ha épp fut). Kattintásra indít. -->
+		<DataTemplate x:Key="QuickLaunchItemTemplate">
+			<Button Style="{StaticResource QuickLaunchButtonStyle}"
+					Margin="6 0 6 2"
+					ToolTip="{Binding Name}"
+					Command="{Binding DataContext.LaunchCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+					CommandParameter="{Binding}">
+				<Grid>
+					<Grid.ColumnDefinitions>
+						<ColumnDefinition Width="Auto"/>
+						<ColumnDefinition Width="*"/>
+						<ColumnDefinition Width="Auto"/>
+					</Grid.ColumnDefinitions>
 
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding Name}"
-								   FontSize="12"
-								   TextTrimming="CharacterEllipsis"
-								   Foreground="{DynamicResource AppFontColorPrimary}"/>
-                        <TextBlock Text="{Binding RecentStatusLabel}"
-								   FontSize="10"
-								   FontWeight="ExtraLight"
-								   TextTrimming="CharacterEllipsis"
-								   Foreground="{DynamicResource AppFontColorPrimary}"/>
-                    </StackPanel>
+					<Border Width="30" Height="30" CornerRadius="5" Margin="4 0 8 0">
+						<Border.Background>
+							<ImageBrush ImageSource="{Binding Icon}" Stretch="UniformToFill"/>
+						</Border.Background>
+					</Border>
 
-                    <Button x:Name="PlayButton"
-							Grid.Column="2"
-							Margin="6 0 2 0"
-							Style="{StaticResource MiniPlayButtonStyle}"
-							Command="{Binding DataContext.LaunchCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-							CommandParameter="{Binding}"/>
-                </Grid>
-            </Border>
+					<TextBlock Grid.Column="1"
+							   Text="{Binding Name}"
+							   FontSize="12"
+							   VerticalAlignment="Center"
+							   TextTrimming="CharacterEllipsis"
+							   Foreground="{DynamicResource AppFontColorPrimary}"/>
 
-            <DataTemplate.Triggers>
-                <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Row" Property="Background" Value="#18FFFFFF"/>
-                </Trigger>
-                <!-- A most futó játék sora kiemelt, és nincs rajta Play gomb -->
-                <DataTrigger Binding="{Binding IsRunning}" Value="True">
-                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource AppSelectedMenuItemBackground}"/>
-                    <Setter TargetName="PlayButton" Property="Visibility" Value="Collapsed"/>
-                </DataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
-    </UserControl.Resources>
+					<Ellipse Grid.Column="2" Width="6" Height="6" Margin="6 0 6 0" VerticalAlignment="Center">
+						<Ellipse.Style>
+							<Style TargetType="Ellipse">
+								<Setter Property="Fill" Value="LimeGreen"/>
+								<Setter Property="Visibility" Value="Collapsed"/>
+								<Style.Triggers>
+									<DataTrigger Binding="{Binding IsRunning}" Value="True">
+										<Setter Property="Visibility" Value="Visible"/>
+									</DataTrigger>
+								</Style.Triggers>
+							</Style>
+						</Ellipse.Style>
+					</Ellipse>
+				</Grid>
+			</Button>
+		</DataTemplate>
+
+		<!-- Now Playing egy sora: ikon + név + "Playing for: 45m". NINCS rajta gomb, csak megjelenítés. -->
+		<DataTemplate x:Key="RunningGameTemplate">
+			<Grid Margin="10 0 10 6">
+				<Grid.ColumnDefinitions>
+					<ColumnDefinition Width="Auto"/>
+					<ColumnDefinition Width="*"/>
+				</Grid.ColumnDefinitions>
+
+				<Border Width="30" Height="30" CornerRadius="5" Margin="0 0 8 0">
+					<Border.Background>
+						<ImageBrush ImageSource="{Binding Icon}" Stretch="UniformToFill"/>
+					</Border.Background>
+				</Border>
+
+				<StackPanel Grid.Column="1" VerticalAlignment="Center">
+					<TextBlock Text="{Binding Name}"
+							   FontSize="12"
+							   TextTrimming="CharacterEllipsis"
+							   Foreground="{DynamicResource AppFontColorPrimary}"/>
+					<TextBlock Text="{Binding RecentStatusLabel}"
+							   FontSize="10"
+							   FontWeight="ExtraLight"
+							   TextTrimming="CharacterEllipsis"
+							   Foreground="{DynamicResource AppFontColorPrimary}"/>
+				</StackPanel>
+			</Grid>
+		</DataTemplate>
+	</UserControl.Resources>
     <Grid Background="{DynamicResource AppMenuBackgroundPrimary}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="100*" MaxHeight="330"/>
-            <RowDefinition Height="100*" MaxHeight="330"/>
-            <RowDefinition Height="*" MinHeight="150"/>
-            <RowDefinition Height="20"/>
-        </Grid.RowDefinitions>
+		<Grid.RowDefinitions>
+			<RowDefinition Height="100*" MaxHeight="330"/>
+			<RowDefinition Height="100*" MaxHeight="330"/>
+			<RowDefinition Height="*" MinHeight="150"/>
+			<RowDefinition Height="20"/>
+		</Grid.RowDefinitions>
         <Rectangle Width="auto" Height="1px" Fill="{DynamicResource AppFontColorPrimary}" VerticalAlignment="Top" Opacity="0.1"/>
-        <ScrollViewer VerticalScrollBarVisibility="Hidden" >
-            <StackPanel >
-                <RadioButton x:Name="RBHome" GroupName="Menu" IsChecked="{Binding IsHomeSelected, Mode=TwoWay}">
-                    <TextBlock> <Run Style="{StaticResource Icons}"></Run> <Run></Run> Home</TextBlock>
-                </RadioButton>
-                <RadioButton x:Name="RBLibrary" GroupName="Menu" IsChecked="{Binding IsLibrarySelected, Mode=TwoWay}">
-                    <TextBlock> <Run Style="{StaticResource Icons}"></Run> <Run></Run> Library</TextBlock>
-                </RadioButton>
-                <RadioButton x:Name="RBStatistics" GroupName="Menu" IsChecked="{Binding IsStatisticsSelected, Mode=TwoWay}">
-                    <TextBlock> <Run Style="{StaticResource Icons}"></Run> <Run></Run> Statistics</TextBlock>
-                </RadioButton>
-                <RadioButton x:Name="RBMacros" GroupName="Menu" IsChecked="{Binding IsMacrosSelected, Mode=TwoWay}">
-                    <TextBlock> <Run Style="{StaticResource Icons}"></Run> <Run></Run> Macros</TextBlock>
-                </RadioButton>
-                <RadioButton x:Name="RBSettings" GroupName="Menu" IsChecked="{Binding IsSettingsSelected, Mode=TwoWay}">
-                    <TextBlock> <Run Style="{StaticResource Icons}"></Run> <Run></Run> Settings</TextBlock>
-                </RadioButton>
-            </StackPanel>
-        </ScrollViewer>
+		<ScrollViewer VerticalScrollBarVisibility="Hidden" >
+			<StackPanel >
+				<RadioButton x:Name="RBHome" GroupName="Menu" IsChecked="{Binding IsHomeSelected, Mode=TwoWay}">
+					<TextBlock> <Run Style="{StaticResource Icons}"></Run> <Run></Run> Home</TextBlock>
+				</RadioButton>
+				<RadioButton x:Name="RBLibrary" GroupName="Menu" IsChecked="{Binding IsLibrarySelected, Mode=TwoWay}">
+					<TextBlock> <Run Style="{StaticResource Icons}"></Run> <Run></Run> Library</TextBlock>
+				</RadioButton>
+				<RadioButton x:Name="RBStatistics" GroupName="Menu" IsChecked="{Binding IsStatisticsSelected, Mode=TwoWay}">
+					<TextBlock> <Run Style="{StaticResource Icons}"></Run> <Run></Run> Statistics</TextBlock>
+				</RadioButton>
+				<RadioButton x:Name="RBMacros" GroupName="Menu" IsChecked="{Binding IsMacrosSelected, Mode=TwoWay}">
+					<TextBlock> <Run Style="{StaticResource Icons}"></Run> <Run></Run> Macros</TextBlock>
+				</RadioButton>
+				<RadioButton x:Name="RBSettings" GroupName="Menu" IsChecked="{Binding IsSettingsSelected, Mode=TwoWay}">
+					<TextBlock> <Run Style="{StaticResource Icons}"></Run> <Run></Run> Settings</TextBlock>
+				</RadioButton>
+			</StackPanel>
+		</ScrollViewer>
 
-        <Border Grid.Row="1" Background="{DynamicResource AppMenuBackgroundSecondary}" Margin="10 10 10 10" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource AppBorderColorSecondary}">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="auto"/>
-                    <RowDefinition Height="1*"/>
-                </Grid.RowDefinitions>
-                <TextBlock Text="Quick Launch" Foreground="{DynamicResource AppFontColorPrimary}" Margin="10 10 10 0" FontSize="14"/>
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden">
-                    <StackPanel>
-                        <WrapPanel>
-                            <Border Style="{StaticResource QImgB}">
-                                <Image Source="/Resources/Images/Lp_Ikon.png"/>
-                            </Border>
-                            <Label Style="{StaticResource QuickLabel}" Content="1 Ring"/>
-                        </WrapPanel>
-                        <WrapPanel>
-                            <Border Style="{StaticResource QImgB}">
-                                <Image Source="/Resources/Images/Lp_Ikon.png"/>
-                            </Border>
-                            <Label Style="{StaticResource QuickLabel}" Content="2 Ring"/>
-                        </WrapPanel>
-                        <WrapPanel>
-                            <Border Style="{StaticResource QImgB}">
-                                <Image Source="/Resources/Images/Lp_Ikon.png"/>
-                            </Border>
-                            <Label Style="{StaticResource QuickLabel}" Content="3 Ring"/>
-                        </WrapPanel>
-                        <WrapPanel>
-                            <Border Style="{StaticResource QImgB}">
-                                <Image Source="/Resources/Images/Lp_Ikon.png"/>
-                            </Border>
-                            <Label Style="{StaticResource QuickLabel}" Content="4 Ring"/>
-                        </WrapPanel>
-                        <WrapPanel>
-                            <Border Style="{StaticResource QImgB}">
-                                <Image Source="/Resources/Images/Lp_Ikon.png"/>
-                            </Border>
-                            <Label Style="{StaticResource QuickLabel}" Content="5 Ring"/>
-                        </WrapPanel>
-                        <WrapPanel>
-                            <Border Style="{StaticResource QImgB}">
-                                <Image Source="/Resources/Images/Lp_Ikon.png"/>
-                            </Border>
-                            <Label Style="{StaticResource QuickLabel}" Content="6 Ring"/>
-                        </WrapPanel>
-                    </StackPanel>
-                </ScrollViewer>
-            </Grid>
-        </Border>
-        <Border x:Name="NowPlayingPanel"
+		<Border x:Name="QuickLaunchPanel" Grid.Row="1" Background="{DynamicResource AppMenuBackgroundSecondary}" Margin="10 10 10 10" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource AppBorderColorSecondary}">
+			<Grid>
+				<Grid.RowDefinitions>
+					<RowDefinition Height="auto"/>
+					<RowDefinition Height="1*"/>
+				</Grid.RowDefinitions>
+				<TextBlock Text="Quick Launch" Foreground="{DynamicResource AppFontColorPrimary}" Margin="10 10 10 0" FontSize="14"/>
+
+				<!-- A legutóbb játszott játékok (max. 6) egymás alatt, kattintásra indulnak -->
+				<ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+					<StackPanel Margin="0 8 0 6">
+						<ItemsControl ItemsSource="{Binding QuickLaunchGames}"
+									  ItemTemplate="{StaticResource QuickLaunchItemTemplate}"/>
+						<TextBlock Style="{StaticResource QuickLaunchEmptyStyle}"
+								   Text="No games played yet. Launch a game and it will show up here."/>
+					</StackPanel>
+				</ScrollViewer>
+			</Grid>
+		</Border>
+		<Border x:Name="NowPlayingPanel"
 				Grid.Row="2"
 				Background="{DynamicResource AppMenuBackgroundSecondary}"
 				Margin="10 10 10 10"
 				CornerRadius="10"
 				BorderThickness="1"
 				BorderBrush="{DynamicResource AppBorderColorSecondary}">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
+			<Grid>
+				<Grid.RowDefinitions>
+					<RowDefinition Height="Auto"/>
+					<RowDefinition Height="*"/>
+				</Grid.RowDefinitions>
 
-                <!-- Fejléc: kör + "Now Playing" / "Not playing" -->
-                <StackPanel Orientation="Horizontal" Margin="12 10 12 8">
-                    <Ellipse Style="{StaticResource NowPlayingDotStyle}"/>
-                    <TextBlock Style="{StaticResource NowPlayingTextStyle}"/>
-                </StackPanel>
+				<!-- Fejléc: kör + "Now Playing" (zöld) / "Not playing" (piros) -->
+				<StackPanel Orientation="Horizontal" Margin="12 10 12 8">
+					<Ellipse Style="{StaticResource NowPlayingDotStyle}"/>
+					<TextBlock Style="{StaticResource NowPlayingTextStyle}"/>
+				</StackPanel>
 
-                <!-- A legutóbb játszott játékok, legfelül a most futó / legutóbbi -->
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel>
-                        <ItemsControl ItemsSource="{Binding RecentGames}"
-									  ItemTemplate="{StaticResource RecentGameTemplate}"/>
-                        <TextBlock Style="{StaticResource NowPlayingEmptyStyle}"
-								   Text="No games played yet. Launch a game and it will show up here."/>
-                    </StackPanel>
-                </ScrollViewer>
-            </Grid>
-        </Border>
-    </Grid>
+				<!-- CSAK a most futó játék(ok); innen nem lehet indítani -->
+				<ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+					<StackPanel>
+						<ItemsControl ItemsSource="{Binding RunningGames}"
+									  ItemTemplate="{StaticResource RunningGameTemplate}"/>
+						<TextBlock Style="{StaticResource NowPlayingEmptyStyle}"
+								   Text="No game is running right now."/>
+					</StackPanel>
+				</ScrollViewer>
+			</Grid>
+		</Border>
+	</Grid>
 </UserControl>
+
+

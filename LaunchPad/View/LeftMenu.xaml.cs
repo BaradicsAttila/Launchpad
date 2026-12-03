@@ -15,12 +15,14 @@ namespace LaunchPad.View
         {
             InitializeComponent();
 
-            // A menü DataContext-je a MainPageVM (a menüpontok kijelölése), ezért a "Now Playing"
-            // panel saját VM-et kap, csak a panel Border-jére állítva.
+            // A menü DataContext-je a MainPageVM (a menüpontok kijelölése), ezért a "Quick Launch"
+            // és a "Now Playing" panel saját VM-et kap, csak a két panel Border-jére állítva.
             // A tervezőben (Visual Studio designer) nincs DI konténer.
             if (DesignerProperties.GetIsInDesignMode(this)) return;
 
-            NowPlayingPanel.DataContext = App.ServiceProvider.GetRequiredService<NowPlayingViewModel>();
+            var vm = App.ServiceProvider.GetRequiredService<NowPlayingViewModel>();
+            QuickLaunchPanel.DataContext = vm;
+            NowPlayingPanel.DataContext = vm;
         }
     }
 }
