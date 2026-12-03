@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Input;
 
 namespace LaunchPad.View
 {
@@ -18,6 +19,15 @@ namespace LaunchPad.View
 			// BeginInvoke: a háttérszál (szkennelés) ne várakozzon minden egyes "Found: ..." sorra
 			// a UI szálon (a blokkoló Invoke jelentősen lassította a mélyszkennelést).
 			Dispatcher.BeginInvoke(new Action(() => StatusText.Text = value));
+		}
+
+		/// <summary>
+		/// Nincs rendszer-címsor, ezért a saját fejlécnél fogva lehet húzni az ablakot.
+		/// </summary>
+		private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+		{
+			if (e.ButtonState == MouseButtonState.Pressed)
+				DragMove();
 		}
 
 		/// <summary>

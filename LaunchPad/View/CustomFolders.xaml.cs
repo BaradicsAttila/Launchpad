@@ -1,15 +1,6 @@
-﻿using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Text;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
 using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
 
 namespace LaunchPad.View
 {
@@ -17,12 +8,24 @@ namespace LaunchPad.View
 	{
 		public ObservableCollection<string> SelectedFolders { get; } = new();
 
+		/// <summary>A fejlécben pirulaként megjelenő, automatikusan szkennelt platformok.</summary>
+		public string[] Platforms { get; } = { "Steam", "Epic", "GOG", "Ubisoft", "EA", "Battle.net" };
+
 		public bool WantsScan { get; private set; }
+
 		public CustomFolders()
 		{
 			InitializeComponent();
-			FoldersList.ItemsSource = SelectedFolders;
+			DataContext = this;
 		}
+
+		/// <summary>Nincs rendszer-címsor, ezért a saját fejlécnél fogva húzható az ablak.</summary>
+		private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+		{
+			if (e.ButtonState == MouseButtonState.Pressed)
+				DragMove();
+		}
+
 		private void AddFolder_Click(object sender, RoutedEventArgs e)
 		{
 			var dialog = new Microsoft.Win32.OpenFolderDialog
@@ -30,18 +33,20 @@ namespace LaunchPad.View
 				Title = "Select a folder to scan for games"
 			};
 
-			if (dialog.ShowDialog() == true && !SelectedFolders.Contains(dialog.FolderName))
+			if (dialog.ShowDialog(this) == true && !SelectedFolders.Contains(dialog.FolderName))
 			{
 				SelectedFolders.Add(dialog.FolderName);
 			}
 		}
 
+		/// <summary>A sor saját X gombja: a gomb DataContext-je maga a mappa útvonala.</summary>
 		private void RemoveFolder_Click(object sender, RoutedEventArgs e)
 		{
-			if (FoldersList.SelectedItem is string selected)
-				SelectedFolders.Remove(selected);
+			if (sender is FrameworkElement { DataContext: string folder })
+				SelectedFolders.Remove(folder);
 		}
 
+		// A fejléc X-e is ezt hívja: bezárás = kihagyás.
 		private void Skip_Click(object sender, RoutedEventArgs e)
 		{
 			WantsScan = false;
