@@ -74,8 +74,8 @@ namespace LaunchPad
 			services.AddSingleton<GameInstallWatcher>();
 			services.AddSingleton<GameProcessMonitor>();
 			services.AddSingleton<GameLauncher>();
-
-			services.AddTransient<HomeViewModel>();
+            services.AddSingleton<NowPlayingViewModel>();
+            services.AddTransient<HomeViewModel>();
 			services.AddTransient<LibraryViewModel>();
 			services.AddTransient<SettingsViewModel>();
 			services.AddSingleton<NowPlayingViewModel>();

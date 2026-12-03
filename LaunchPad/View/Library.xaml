@@ -525,8 +525,7 @@
 						<StackPanel VerticalAlignment="Center">
 							<TextBlock Text="{Binding Name}"
 									   FontSize="16" FontWeight="SemiBold"
-									   TextTrimming="CharacterEllipsis"
-									   Foreground="{DynamicResource AppFontColorPrimary}"/>
+									   TextTrimming="CharacterEllipsis"/>
 							<TextBlock FontSize="11" Margin="0,3,0,0" TextTrimming="CharacterEllipsis">
 								<TextBlock.Style>
 									<Style TargetType="TextBlock">
@@ -556,12 +555,12 @@
 
 					<!-- UTOLJÁRA JÁTSZOTT -->
 					<StackPanel Grid.Column="1" Style="{StaticResource DimmableStyle}" VerticalAlignment="Center">
-						<TextBlock Foreground="{DynamicResource AppFontColorPrimary}" Text="{Binding LastPlayedFormatted}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+						<TextBlock Text="{Binding LastPlayedFormatted}" FontSize="13" TextTrimming="CharacterEllipsis"/>
 					</StackPanel>
 
 					<!-- ÖSSZES JÁTÉKIDŐ -->
 					<StackPanel Grid.Column="2" Style="{StaticResource DimmableStyle}" VerticalAlignment="Center">
-						<TextBlock Foreground="{DynamicResource AppFontColorPrimary}" Text="{Binding TotalPlaytimeFormatted}" FontSize="13"/>
+						<TextBlock Text="{Binding TotalPlaytimeFormatted}" FontSize="13"/>
 					</StackPanel>
 
 					<!-- PLATFORM -->
@@ -572,7 +571,7 @@
 									   Foreground="White" FontSize="11" FontWeight="Bold"
 									   HorizontalAlignment="Center" VerticalAlignment="Center"/>
 						</Border>
-						<TextBlock Foreground="{DynamicResource AppFontColorPrimary}" Text="{Binding Platform}" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Center"/>
+						<TextBlock Text="{Binding Platform}" FontSize="13" Margin="10,0,0,0" VerticalAlignment="Center"/>
 					</StackPanel>
 
 					<!-- GOMBOK: csillag, Play, 3 pont -->
