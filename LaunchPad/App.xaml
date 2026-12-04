@@ -5,6 +5,16 @@
     <Application.Resources>
 		<FontFamily x:Key="IconsFill">pack://application:,,,/Resources/Fonts/Phosphor/fill/#Phosphor-Fill</FontFamily>
 		<FontFamily x:Key="IconsDef">pack://application:,,,/Resources/Fonts/Phosphor/regular/#Phosphor</FontFamily>
-
+		<FontFamily x:Key="AppFontFamily">Segoe UI</FontFamily>
+		<SolidColorBrush x:Key="AppFontColorPrimary" Color="#CCCCCC"/>
+		<SolidColorBrush x:Key="AppFontColorSecondary" Color="#8A6BE2"/>
+		<SolidColorBrush x:Key="AppBorderColorPrimary" Color="#5A3BB2"/>
+		<SolidColorBrush x:Key="AppBorderColorSecondary" Color="#222222"/>
+		<SolidColorBrush x:Key="AppMenuBackgroundPrimary" Color="#111119"/>
+		<SolidColorBrush x:Key="AppMenuBackgroundSecondary" Color="#15151C"/>
+		<SolidColorBrush x:Key="AppBackgroundPrimary" Color="#1F1F1F"/>
+		<SolidColorBrush x:Key="AppBackgroundSecondary" Color="#1A1A1A"/>
+		<SolidColorBrush x:Key="AppTitlebarBackground" Color="#444444"/>
+		<SolidColorBrush x:Key="AppSelectedMenuItemBackground" Color="#408A2BE2"/>
 	</Application.Resources>
 </Application>

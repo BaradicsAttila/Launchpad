@@ -1,26 +1,28 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using System.Windows;
+using System.ComponentModel;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
+using LaunchPad.ViewModel;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LaunchPad.View
 {
-    /// <summary>
-    /// Interaction logic for Statistics.xaml
-    /// </summary>
-    public partial class Statistics : UserControl
-    {
-        public Statistics()
-        {
-            InitializeComponent();
-        }
-    }
+	/// <summary>
+	/// Interaction logic for Statistics.xaml
+	/// </summary>
+	public partial class Statistics : UserControl
+	{
+		public Statistics()
+		{
+			InitializeComponent();
+
+			// A tervezőben (Visual Studio designer) nincs DI konténer.
+			if (DesignerProperties.GetIsInDesignMode(this)) return;
+
+			var viewModel = App.ServiceProvider.GetRequiredService<StatisticsViewModel>();
+			DataContext = viewModel;
+
+			// Amíg az oldal látszik, a futó játék sessionje élőben frissül; eltűnéskor az időzítő leáll.
+			Loaded += (_, _) => viewModel.Start();
+			Unloaded += (_, _) => viewModel.Stop();
+		}
+	}
 }

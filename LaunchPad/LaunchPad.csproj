@@ -57,8 +57,4 @@
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </None>
   </ItemGroup>
-  <ItemGroup>
-    <Page Remove="View\LeftMenu_NowPlaying_snippet.xaml" />
-    <None Include="View\LeftMenu_NowPlaying_snippet.xaml" />
-  </ItemGroup>
 </Project>
