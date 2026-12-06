@@ -11,7 +11,7 @@
 	<UserControl.Resources>
 
 		<!-- ============ OSZLOPSZÉLESSÉGEK (a fejléc és a kártyák UGYANEZT használják, így mindig egy vonalban vannak) ============ -->
-		<GridLength x:Key="ColLastPlayed">160</GridLength>
+		<GridLength x:Key="ColLastPlayed">220</GridLength>
 		<GridLength x:Key="ColPlaytime">130</GridLength>
 		<GridLength x:Key="ColPlatform">150</GridLength>
 		<GridLength x:Key="ColActions">200</GridLength>
