@@ -1,12 +1,317 @@
 ﻿<UserControl x:Class="LaunchPad.View.Settings"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:local="clr-namespace:LaunchPad.View"
-             mc:Ignorable="d" 
-             d:DesignHeight="450" d:DesignWidth="800">
-    <Grid>
-		<Rectangle Fill="Beige"/>
-	</Grid>
+             mc:Ignorable="d"
+             d:DesignHeight="900" d:DesignWidth="1365">
+	<UserControl.Resources>
+		<BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+		<Style TargetType="TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+		</Style>
+
+		<Style x:Key="SectionTitle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+			<Setter Property="FontSize" Value="16"/>
+			<Setter Property="FontWeight" Value="SemiBold"/>
+		</Style>
+
+		<Style x:Key="SectionDesc" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+			<Setter Property="FontSize" Value="12"/>
+			<Setter Property="Opacity" Value="0.6"/>
+			<Setter Property="TextWrapping" Value="Wrap"/>
+			<Setter Property="Margin" Value="0,3,0,14"/>
+		</Style>
+
+		<Style x:Key="RowTitle" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+			<Setter Property="FontSize" Value="13"/>
+			<Setter Property="FontWeight" Value="SemiBold"/>
+		</Style>
+
+		<Style x:Key="RowDesc" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+			<Setter Property="FontSize" Value="12"/>
+			<Setter Property="Opacity" Value="0.6"/>
+			<Setter Property="TextWrapping" Value="Wrap"/>
+			<Setter Property="Margin" Value="0,3,0,0"/>
+		</Style>
+
+		<Style x:Key="SettingRow" TargetType="Border">
+			<Setter Property="BorderBrush" Value="{DynamicResource AppBorderColorSecondary}"/>
+			<Setter Property="BorderThickness" Value="0,1,0,0"/>
+			<Setter Property="Padding" Value="0,14"/>
+		</Style>
+	</UserControl.Resources>
+
+	<ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+		<StackPanel Margin="20,20,20,8">
+
+			<TextBlock Text="Settings" FontSize="30" FontWeight="SemiBold"/>
+			<TextBlock Text="Make LaunchPad behave and look the way you like" FontSize="14" Opacity="0.85" Margin="2,0,0,18"/>
+
+			<!-- ============================ APPEARANCE ============================ -->
+			<Border Style="{StaticResource AppCard}">
+				<StackPanel>
+					<TextBlock Text="Appearance" Style="{StaticResource SectionTitle}"/>
+					<TextBlock Text="Pick a theme or build your own. Changes apply instantly." Style="{StaticResource SectionDesc}"/>
+
+					<local:ThemePicker DataContext="{Binding ThemePicker}" Margin="0,0,0,14"/>
+
+					<Border Style="{StaticResource SettingRow}">
+						<StackPanel>
+							<TextBlock Text="Font" Style="{StaticResource RowTitle}"/>
+							<TextBlock Text="Used everywhere in the app." Style="{StaticResource RowDesc}"/>
+							<ItemsControl ItemsSource="{Binding FontChoices}" Margin="0,10,0,0">
+								<ItemsControl.ItemsPanel>
+									<ItemsPanelTemplate>
+										<WrapPanel/>
+									</ItemsPanelTemplate>
+								</ItemsControl.ItemsPanel>
+								<ItemsControl.ItemTemplate>
+									<DataTemplate>
+										<RadioButton GroupName="FontChips"
+													 Style="{StaticResource AppChipRadio}"
+													 Content="{Binding Name}"
+													 FontFamily="{Binding Family}"
+													 IsChecked="{Binding IsSelected, Mode=OneWay}"
+													 Command="{Binding DataContext.SelectFontCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+													 CommandParameter="{Binding}"/>
+									</DataTemplate>
+								</ItemsControl.ItemTemplate>
+							</ItemsControl>
+						</StackPanel>
+					</Border>
+				</StackPanel>
+			</Border>
+
+			<!-- ============================ STARTUP & WINDOW ============================ -->
+			<Border Style="{StaticResource AppCard}">
+				<StackPanel>
+					<TextBlock Text="Startup &amp; window" Style="{StaticResource SectionTitle}"/>
+					<TextBlock Text="LaunchPad keeps tracking your playtime for as long as it is running, also from the tray."
+							   Style="{StaticResource SectionDesc}"/>
+
+					<!-- Windows-indítás -->
+					<Border Style="{StaticResource SettingRow}">
+						<StackPanel>
+							<TextBlock Text="Start with Windows" Style="{StaticResource RowTitle}"/>
+							<TextBlock Text="What should happen when you sign in to Windows." Style="{StaticResource RowDesc}"/>
+							<WrapPanel Margin="0,10,0,0">
+								<RadioButton GroupName="Startup" Style="{StaticResource AppChipRadio}" Content="Don't start" IsChecked="{Binding StartupOff}"/>
+								<RadioButton GroupName="Startup" Style="{StaticResource AppChipRadio}" Content="Open window" IsChecked="{Binding StartupNormal}"/>
+								<RadioButton GroupName="Startup" Style="{StaticResource AppChipRadio}" Content="Start in tray" IsChecked="{Binding StartupTray}"/>
+							</WrapPanel>
+						</StackPanel>
+					</Border>
+
+					<!-- Bezárás = tray -->
+					<Border Style="{StaticResource SettingRow}">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<StackPanel Margin="0,0,16,0">
+								<TextBlock Text="Close button keeps running in the tray" Style="{StaticResource RowTitle}"/>
+								<TextBlock Text="Closing the window hides it instead of quitting. Use the tray icon to open it or exit."
+										   Style="{StaticResource RowDesc}"/>
+							</StackPanel>
+							<CheckBox Grid.Column="1" Style="{StaticResource AppToggleSwitch}" VerticalAlignment="Center"
+									  IsChecked="{Binding CloseToTray}"/>
+						</Grid>
+					</Border>
+
+					<!-- Minimize = tray -->
+					<Border Style="{StaticResource SettingRow}">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<StackPanel Margin="0,0,16,0">
+								<TextBlock Text="Minimize to the tray" Style="{StaticResource RowTitle}"/>
+								<TextBlock Text="The minimize button hides LaunchPad from the taskbar too."
+										   Style="{StaticResource RowDesc}"/>
+							</StackPanel>
+							<CheckBox Grid.Column="1" Style="{StaticResource AppToggleSwitch}" VerticalAlignment="Center"
+									  IsChecked="{Binding MinimizeToTray}"/>
+						</Grid>
+					</Border>
+
+					<!-- Kezdőoldal -->
+					<Border Style="{StaticResource SettingRow}">
+						<StackPanel>
+							<TextBlock Text="Open on" Style="{StaticResource RowTitle}"/>
+							<TextBlock Text="The page you see when LaunchPad starts." Style="{StaticResource RowDesc}"/>
+							<WrapPanel Margin="0,10,0,0">
+								<RadioButton GroupName="DefaultPage" Style="{StaticResource AppChipRadio}" Content="Home" IsChecked="{Binding PageHome}"/>
+								<RadioButton GroupName="DefaultPage" Style="{StaticResource AppChipRadio}" Content="Library" IsChecked="{Binding PageLibrary}"/>
+								<RadioButton GroupName="DefaultPage" Style="{StaticResource AppChipRadio}" Content="Statistics" IsChecked="{Binding PageStatistics}"/>
+							</WrapPanel>
+						</StackPanel>
+					</Border>
+
+					<!-- Scan induláskor -->
+					<Border Style="{StaticResource SettingRow}">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<StackPanel Margin="0,0,16,0">
+								<TextBlock Text="Rescan launchers on startup" Style="{StaticResource RowTitle}"/>
+								<TextBlock Text="Look for newly installed games in Steam, Epic, GOG and others each time LaunchPad starts. Turn off for a faster start."
+										   Style="{StaticResource RowDesc}"/>
+							</StackPanel>
+							<CheckBox Grid.Column="1" Style="{StaticResource AppToggleSwitch}" VerticalAlignment="Center"
+									  IsChecked="{Binding ScanOnStartup}"/>
+						</Grid>
+					</Border>
+				</StackPanel>
+			</Border>
+
+			<!-- ============================ LIBRARY ============================ -->
+			<Border Style="{StaticResource AppCard}">
+				<StackPanel>
+					<TextBlock Text="Library" Style="{StaticResource SectionTitle}"/>
+					<TextBlock Text="Folders with games that are not installed through a launcher (portable or non-store games)."
+							   Style="{StaticResource SectionDesc}"/>
+
+					<Border Style="{StaticResource SettingRow}">
+						<StackPanel>
+							<TextBlock Text="Custom folders" Style="{StaticResource RowTitle}"/>
+
+							<ItemsControl ItemsSource="{Binding CustomGameFolders}" Margin="0,10,0,0">
+								<ItemsControl.ItemTemplate>
+									<DataTemplate>
+										<Border Height="36" CornerRadius="6" Padding="10,0,4,0" Margin="0,0,0,4"
+												Background="{DynamicResource AppBackgroundSecondary}">
+											<Grid>
+												<Grid.ColumnDefinitions>
+													<ColumnDefinition Width="Auto"/>
+													<ColumnDefinition Width="*"/>
+													<ColumnDefinition Width="Auto"/>
+												</Grid.ColumnDefinitions>
+
+												<TextBlock Text="&#xE8B7;"
+														   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+														   FontSize="14"
+														   Foreground="{DynamicResource AppFontColorSecondary}"
+														   VerticalAlignment="Center"/>
+												<TextBlock Foreground="{DynamicResource AppFontColorPrimary}" Grid.Column="1" Text="{Binding}" ToolTip="{Binding}"
+														   FontSize="13" Margin="10,0,8,0" VerticalAlignment="Center"
+														   TextTrimming="CharacterEllipsis"/>
+												<Button Grid.Column="2"
+														Style="{StaticResource AppRowRemoveButton}"
+														Command="{Binding DataContext.RemoveFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+														CommandParameter="{Binding}"/>
+											</Grid>
+										</Border>
+									</DataTemplate>
+								</ItemsControl.ItemTemplate>
+							</ItemsControl>
+
+							<TextBlock Text="No custom folders yet." Style="{StaticResource RowDesc}" Margin="0,10,0,0"
+									   Visibility="{Binding HasNoFolders, Converter={StaticResource BoolToVis}}"/>
+
+							<WrapPanel Margin="0,12,0,0">
+								<Button Style="{StaticResource AppOutlineButton}" Content="Add folder..." Margin="0,0,8,6"
+										Command="{Binding AddFolderCommand}"/>
+								<Button Style="{StaticResource AppGhostButton}" Content="Rescan library" Margin="0,0,8,6"
+										Command="{Binding RescanLibraryCommand}"/>
+							</WrapPanel>
+						</StackPanel>
+					</Border>
+				</StackPanel>
+			</Border>
+
+			<!-- ============================ DATA ============================ -->
+			<Border Style="{StaticResource AppCard}">
+				<StackPanel>
+					<TextBlock Text="Data" Style="{StaticResource SectionTitle}"/>
+					<TextBlock Text="Your library, playtime and settings live in the LaunchPad folder in AppData."
+							   Style="{StaticResource SectionDesc}"/>
+
+					<!-- Games.json szerkesztő -->
+					<Border Style="{StaticResource SettingRow}">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<StackPanel Margin="0,0,16,0">
+								<TextBlock Text="Edit game data" Style="{StaticResource RowTitle}"/>
+								<TextBlock Text="Add playtime you had before installing LaunchPad, rename games, fix last played dates or delete sessions."
+										   Style="{StaticResource RowDesc}"/>
+							</StackPanel>
+							<Button Grid.Column="1" Style="{StaticResource AppOutlineButton}" Content="Open editor"
+									VerticalAlignment="Center" Command="{Binding OpenGameDataEditorCommand}"/>
+						</Grid>
+					</Border>
+
+					<!-- Mentés / visszaállítás -->
+					<Border Style="{StaticResource SettingRow}">
+						<StackPanel>
+							<TextBlock Text="Backup" Style="{StaticResource RowTitle}"/>
+							<TextBlock Text="Save your whole library (games, playtime, favourites) to a file, or load one back."
+									   Style="{StaticResource RowDesc}"/>
+							<WrapPanel Margin="0,10,0,0">
+								<Button Style="{StaticResource AppGhostButton}" Content="Export backup..." Margin="0,0,8,6"
+										Command="{Binding ExportBackupCommand}"/>
+								<Button Style="{StaticResource AppGhostButton}" Content="Import backup..." Margin="0,0,8,6"
+										Command="{Binding ImportBackupCommand}"/>
+								<Button Style="{StaticResource AppGhostButton}" Content="Open data folder" Margin="0,0,8,6"
+										Command="{Binding OpenDataFolderCommand}"/>
+							</WrapPanel>
+						</StackPanel>
+					</Border>
+
+					<!-- Beállítások alaphelyzet -->
+					<Border Style="{StaticResource SettingRow}">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<StackPanel Margin="0,0,16,0">
+								<TextBlock Text="Restore default settings" Style="{StaticResource RowTitle}"/>
+								<TextBlock Text="Resets theme, font, startup and window behavior. Your games and custom folders stay."
+										   Style="{StaticResource RowDesc}"/>
+							</StackPanel>
+							<Button Grid.Column="1" Style="{StaticResource AppGhostButton}" Content="Restore defaults"
+									VerticalAlignment="Center" Command="{Binding RestoreDefaultsCommand}"/>
+						</Grid>
+					</Border>
+
+					<!-- Könyvtár törlése -->
+					<Border Style="{StaticResource SettingRow}">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<StackPanel Margin="0,0,16,0">
+								<TextBlock Text="Reset library" Style="{StaticResource RowTitle}"/>
+								<TextBlock Text="Deletes all games, playtime, sessions and favourites (Games.json), then scans your launchers again. This cannot be undone."
+										   Style="{StaticResource RowDesc}"/>
+							</StackPanel>
+							<Button Grid.Column="1" Style="{StaticResource AppDangerButton}" Content="Reset library..."
+									VerticalAlignment="Center" Command="{Binding ResetLibraryCommand}"/>
+						</Grid>
+					</Border>
+				</StackPanel>
+			</Border>
+
+			<!-- ============================ ABOUT ============================ -->
+			<Border Style="{StaticResource AppCard}">
+				<StackPanel Margin="0,0,0,12">
+					<TextBlock Text="About" Style="{StaticResource SectionTitle}"/>
+					<TextBlock Text="{Binding VersionText}" Style="{StaticResource RowTitle}" Margin="0,10,0,0"/>
+					<TextBlock Text="{Binding DataFolderPath}" Style="{StaticResource RowDesc}" TextTrimming="CharacterEllipsis"/>
+				</StackPanel>
+			</Border>
+
+		</StackPanel>
+	</ScrollViewer>
 </UserControl>

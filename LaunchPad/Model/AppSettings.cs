@@ -1,9 +1,20 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
-using System.Text;
+using System.Text.Json.Serialization;
 
 namespace LaunchPad.Model
 {
+	/// <summary>Mi történjen a Windows indulásakor.</summary>
+	public enum StartupMode
+	{
+		/// <summary>Ne induljon el a Windowsszal.</summary>
+		Off,
+		/// <summary>Induljon el, és nyíljon meg az ablak.</summary>
+		Normal,
+		/// <summary>Induljon el csendben, csak a tálcán (tray).</summary>
+		Tray
+	}
+
 	public class AppSettings
 	{
 		public string FontFamily { get; set; } = "Segoe UI";
@@ -26,5 +37,34 @@ namespace LaunchPad.Model
 		/// nem talált semmit (Games.Count == 0), az ablak MINDEN indításkor újra feljönne.
 		/// </summary>
 		public bool FirstRunCompleted { get; set; }
+
+		// ---------------- ÚJ BEÁLLÍTÁSOK ----------------
+
+		/// <summary>A kiválasztott téma neve (preset neve, vagy "Custom").</summary>
+		public string ThemeName { get; set; } = ThemePreset.DefaultName;
+
+		/// <summary>A felhasználó saját témája (null, amíg nem készített).</summary>
+		public ThemePreset? CustomTheme { get; set; }
+
+		[JsonConverter(typeof(JsonStringEnumConverter))]
+		public StartupMode StartupMode { get; set; } = StartupMode.Off;
+
+		/// <summary>Az X gomb nem kilép, hanem a tálcára (tray) küldi az appot.</summary>
+		public bool CloseToTray { get; set; }
+
+		/// <summary>A minimize gomb a tálcára (tray) küldi az appot a tálca gomb helyett.</summary>
+		public bool MinimizeToTray { get; set; }
+
+		/// <summary>Melyik oldal nyíljon meg induláskor: Home / Library / Statistics.</summary>
+		public string DefaultPage { get; set; } = "Home";
+
+		/// <summary>Indításkor újraolvassa a launcherek (Steam, Epic, ...) könyvtárát.</summary>
+		public bool ScanOnStartup { get; set; } = true;
+
+		/// <summary>Az első indításkori beállító ablak (téma, tray, Windows-indítás) már lement.</summary>
+		public bool InitialSetupCompleted { get; set; }
+
+		/// <summary>A "az app a tálcán fut tovább" buborék egyszer már megjelent.</summary>
+		public bool TrayHintShown { get; set; }
 	}
 }

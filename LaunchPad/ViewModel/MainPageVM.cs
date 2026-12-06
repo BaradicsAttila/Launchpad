@@ -1,4 +1,5 @@
-﻿using System;
+﻿
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -6,7 +7,9 @@ using System.Text;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using LaunchPad.Services;
 using LaunchPad.View;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LaunchPad.ViewModel
 {
@@ -26,6 +29,27 @@ namespace LaunchPad.ViewModel
 		private bool _isSettingsSelected;
 
 		public ObservableCollection<object> _quickLaunchList = new ObservableCollection<object>();
+
+		public MainPageVM()
+		{
+			// A kezdőoldal a Settingsből jön. A tervezőben (designer) nincs DI konténer, ott marad a Home.
+			string page = "Home";
+			try { page = App.ServiceProvider?.GetService<SettingsService>()?.Current.DefaultPage ?? "Home"; }
+			catch { }
+
+			switch (page)
+			{
+				case "Library":
+					IsHomeSelected = false;
+					IsLibrarySelected = true;
+					break;
+				case "Statistics":
+					IsHomeSelected = false;
+					IsStatisticsSelected = true;
+					break;
+			}
+		}
+
 		partial void OnIsHomeSelectedChanged(bool value)
 		{
 			if (value)
@@ -71,3 +95,4 @@ namespace LaunchPad.ViewModel
 		}
 	}
 }
+

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -6,6 +6,8 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Threading;
 using LaunchPad;
+using LaunchPad.Helpers;
+using LaunchPad.Model;
 using LaunchPad.Services;
 using LaunchPad.View;
 using LaunchPad.ViewModel;
@@ -16,10 +18,22 @@ namespace LaunchPad
 	public partial class App : Application
 	{
 		private ServiceProvider? _serviceProvider;
+		private TrayService? _trayService;
+		private MainWindow? _mainWindow;
+		private bool _startupFinished;
+
 		public static ServiceProvider ServiceProvider { get; private set; } = null!;
+
+		/// <summary>Igaz, ha az app tényleg kilép (ilyenkor az X gomb nem rejtheti el az ablakot).</summary>
+		public static bool IsExiting { get; private set; }
 
 		// Statikus mező: a mutex élete az app élete (a GC nem szedheti össze).
 		private static Mutex? _singleInstanceMutex;
+
+		// A második példány ezen keresztül szól az elsőnek, hogy mutassa meg az ablakát
+		// (tray-be rejtett appnál különben úgy tűnne, mintha az indítás nem csinált volna semmit).
+		private static EventWaitHandle? _showWindowEvent;
+		private const string ShowWindowEventName = @"Local\LaunchPad.ShowWindow";
 
 		protected override async void OnStartup(StartupEventArgs e)
 		{
@@ -36,18 +50,24 @@ namespace LaunchPad
 			_singleInstanceMutex = new Mutex(initiallyOwned: true, @"Local\LaunchPad.SingleInstance", out bool createdNew);
 			if (!createdNew)
 			{
+				SignalRunningInstance();
 				Shutdown();
 				return;
 			}
 
+			StartShowWindowListener();
+
 			DispatcherUnhandledException += OnDispatcherUnhandledException;
+
+			bool isAutostart = e.Args.Any(a =>
+				string.Equals(a, StartupHelper.AutostartArgument, StringComparison.OrdinalIgnoreCase));
 
 			// Az async void metódusban elszálló kivétel különben "némán" megölné az appot,
 			// vagy félig elindulva, láthatatlan ablakokkal, zombi processzként maradna
 			// (ShutdownMode.OnExplicitShutdown miatt).
 			try
 			{
-				await StartAsync();
+				await StartAsync(isAutostart);
 			}
 			catch (Exception ex)
 			{
@@ -57,11 +77,12 @@ namespace LaunchPad
 					"LaunchPad",
 					MessageBoxButton.OK,
 					MessageBoxImage.Error);
+				IsExiting = true;
 				Shutdown();
 			}
 		}
 
-		private async System.Threading.Tasks.Task StartAsync()
+		private async System.Threading.Tasks.Task StartAsync(bool isAutostart)
 		{
 			var services = new ServiceCollection();
 
@@ -74,12 +95,12 @@ namespace LaunchPad
 			services.AddSingleton<GameInstallWatcher>();
 			services.AddSingleton<GameProcessMonitor>();
 			services.AddSingleton<GameLauncher>();
-            services.AddSingleton<NowPlayingViewModel>();
-            services.AddTransient<HomeViewModel>();
+			services.AddSingleton<NowPlayingViewModel>();
+			services.AddSingleton<TrayService>();
+			services.AddTransient<HomeViewModel>();
 			services.AddTransient<LibraryViewModel>();
 			services.AddTransient<SettingsViewModel>();
 			services.AddTransient<StatisticsViewModel>();
-			services.AddSingleton<NowPlayingViewModel>();
 
 			_serviceProvider = services.BuildServiceProvider();
 			ServiceProvider = _serviceProvider;
@@ -87,24 +108,52 @@ namespace LaunchPad
 			var settingsService = _serviceProvider.GetRequiredService<SettingsService>();
 			var gameService = _serviceProvider.GetRequiredService<GameService>();
 
+			// ---- Első indítás: téma, tray-viselkedés, Windows-indítás ----
+			// (a régi felhasználók is egyszer megkapják, hiszen az új beállításokat ők sem láttak még)
+			if (!settingsService.Current.InitialSetupCompleted)
+			{
+				new WelcomeSetupWindow().ShowDialog();
+
+				settingsService.Current.InitialSetupCompleted = true;
+				settingsService.Save();
+			}
+
+			// A Run bejegyzés mindig a jelenlegi exe-re mutasson (ha az app mappája változott).
+			StartupHelper.Apply(settingsService.Current.StartupMode);
+
+			// Windowsszal indult + "Start in tray": csendben, ablak nélkül.
+			bool startHidden = isAutostart && settingsService.Current.StartupMode == StartupMode.Tray;
+
 			// Az "első indítás" a beállításokban is nyilván van tartva: ha az első scan nem talál
 			// semmit, a custom mappák ablak akkor sem jön fel minden indításkor újra.
 			bool isFirstRun = !settingsService.Current.FirstRunCompleted && gameService.Games.Count == 0;
+			bool quickScan = isFirstRun || settingsService.Current.ScanOnStartup;
 
-			var progressWindow = new ScanProgressWindow();
-			progressWindow.Show();
+			ScanProgressWindow? progressWindow = null;
+
+			// Csendes (tray) indításnál nem ugrik fel haladásjelző ablak.
+			ScanProgressWindow? ShowProgress()
+			{
+				if (startHidden) return null;
+				progressWindow ??= new ScanProgressWindow();
+				progressWindow.Show();
+				return progressWindow;
+			}
 
 			try
 			{
-				// A gyors scannerek MINDIG lefutnak, minden inditaskor.
-				await gameService.ScanAndMergeAsync(progressWindow);
+				if (quickScan)
+				{
+					// A gyors scannerek lefutnak (ha nincs kikapcsolva a Settingsben).
+					await gameService.ScanAndMergeAsync(ShowProgress());
+				}
 
 				// Eltunt jatekok jelolese - olcso, csak File.Exists ellenorzes.
 				gameService.MarkMissingGamesAsDeleted();
 
 				if (isFirstRun)
 				{
-					progressWindow.Hide();
+					progressWindow?.Hide();
 
 					var setupWindow = new CustomFolders();
 					var result = setupWindow.ShowDialog();
@@ -121,8 +170,7 @@ namespace LaunchPad
 							settingsService.Current.CustomFolderLastScanUtc[folder] = DateTime.UtcNow;
 						settingsService.Save();
 
-						progressWindow.Show();
-						await gameService.DeepScanAndMergeAsync(folders, progressWindow);
+						await gameService.DeepScanAndMergeAsync(folders, ShowProgress());
 					}
 				}
 				else if (settingsService.Current.CustomGameFolders.Count > 0)
@@ -135,8 +183,7 @@ namespace LaunchPad
 
 					if (changedFolders.Count > 0)
 					{
-						progressWindow.Show();
-						await gameService.DeepScanAndMergeAsync(changedFolders, progressWindow);
+						await gameService.DeepScanAndMergeAsync(changedFolders, ShowProgress());
 
 						foreach (var folder in changedFolders)
 							settingsService.Current.CustomFolderLastScanUtc[folder] = DateTime.UtcNow;
@@ -147,7 +194,7 @@ namespace LaunchPad
 			finally
 			{
 				// Hiba esetén sem maradhat a haladásjelző ablak nyitva.
-				progressWindow.Close();
+				progressWindow?.Close();
 			}
 
 			// A régi mentésekben maradt duplikátumok (ugyanaz az exe két néven) összevonása.
@@ -162,15 +209,115 @@ namespace LaunchPad
 			var processMonitor = _serviceProvider.GetRequiredService<GameProcessMonitor>();
 			processMonitor.Start();
 
-			var mainWindow = new MainWindow();
-			Application.Current.MainWindow = mainWindow;
+			// A tálca ikon mindig ott van, amíg az app fut.
+			_trayService = _serviceProvider.GetRequiredService<TrayService>();
+			_trayService.Initialize();
 
-			mainWindow.Show();
+			_mainWindow = new MainWindow();
+			Application.Current.MainWindow = _mainWindow;
+
+			if (!startHidden)
+				_mainWindow.Show();
 
 			ShutdownMode = ShutdownMode.OnMainWindowClose;
+			_startupFinished = true;
 
-			WarmUpLibraryView();
+			// Csendes indításnál nem melegítünk elő: nem akarunk memóriát foglalni egy láthatatlan appnak.
+			if (!startHidden)
+				WarmUpLibraryView();
 		}
+
+		// -------------------------------------------------------------------
+		// ABLAK / TRAY MŰVELETEK (a TrayService és a MainWindow hívja)
+		// -------------------------------------------------------------------
+
+		/// <summary>Megmutatja (és előre hozza) a főablakot, akár a tálcáról, akár minimalizált állapotból.</summary>
+		public void ShowMainWindow()
+		{
+			if (!_startupFinished || _mainWindow == null) return;
+
+			if (!_mainWindow.IsVisible)
+				_mainWindow.Show();
+
+			if (_mainWindow.WindowState == WindowState.Minimized)
+				_mainWindow.WindowState = WindowState.Normal;
+
+			_mainWindow.Activate();
+
+			// A Windows néha nem enged előre ugrani a háttérből: a Topmost-trükk ezt megkerüli.
+			_mainWindow.Topmost = true;
+			_mainWindow.Topmost = false;
+			_mainWindow.Focus();
+		}
+
+		public void OpenSettings()
+		{
+			ShowMainWindow();
+
+			if (_mainWindow?.DataContext is MainPageVM vm)
+				vm.IsSettingsSelected = true;
+		}
+
+		public void ExitApplication()
+		{
+			IsExiting = true;
+			Shutdown();
+		}
+
+		/// <summary>Az ablak épp a tálcára került: az első alkalommal egy buborék elmondja, hogy az app fut tovább.</summary>
+		public void OnWindowHiddenToTray()
+		{
+			_trayService?.ShowHiddenHintOnce();
+		}
+
+		// -------------------------------------------------------------------
+		// EGYPÉLDÁNYOS FUTÁS
+		// -------------------------------------------------------------------
+
+		private static void SignalRunningInstance()
+		{
+			try
+			{
+				using var handle = EventWaitHandle.OpenExisting(ShowWindowEventName);
+				handle.Set();
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"[App] Az első példány nem értesíthető: {ex.Message}");
+			}
+		}
+
+		private void StartShowWindowListener()
+		{
+			try
+			{
+				var handle = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowEventName);
+				_showWindowEvent = handle;
+
+				var thread = new Thread(() =>
+				{
+					while (!IsExiting)
+					{
+						try { handle.WaitOne(); }
+						catch { break; }
+
+						if (IsExiting) break;
+						Dispatcher.BeginInvoke(new Action(ShowMainWindow));
+					}
+				})
+				{
+					IsBackground = true,
+					Name = "LaunchPad.ShowWindowListener"
+				};
+				thread.Start();
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"[App] Show-listener hiba: {ex.Message}");
+			}
+		}
+
+		// -------------------------------------------------------------------
 
 		/// <summary>
 		/// Előmelegítés: a Library nézet XAML-jének betöltési, template-felépítési és JIT költségét
@@ -221,8 +368,17 @@ namespace LaunchPad
 			catch { }
 		}
 
+		/// <summary>Windows kijelentkezés / leállítás: ilyenkor az ablak nem rejtőzhet el a tálcán.</summary>
+		protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+		{
+			IsExiting = true;
+			base.OnSessionEnding(e);
+		}
+
 		protected override void OnExit(ExitEventArgs e)
 		{
+			IsExiting = true;
+
 			// Ha a második példány lépett ki, vagy az indítás hamar elhasalt, nincs mit menteni.
 			if (_serviceProvider != null)
 			{
@@ -258,6 +414,10 @@ namespace LaunchPad
 					_serviceProvider.GetRequiredService<GameInstallWatcher>().Dispose();
 				}
 				catch (Exception ex) { Debug.WriteLine($"[OnExit] Watcher: {ex.Message}"); }
+
+				// 5) Tálca ikon eltávolítása (különben "szellem ikon" marad a tálcán)
+				try { _trayService?.Dispose(); }
+				catch (Exception ex) { Debug.WriteLine($"[OnExit] Tray: {ex.Message}"); }
 			}
 
 			base.OnExit(e);

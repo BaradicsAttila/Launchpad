@@ -1,3 +1,4 @@
+﻿
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -50,15 +51,33 @@ namespace LaunchPad.Model
 		[ObservableProperty]
 		private string? customIconPath;
 
+		/// <summary>
+		/// A LaunchPad telepítése ELŐTT összegyűlt játékidő (másodpercben). A követett sessionök mellé számít,
+		/// de nem hamis sessionként, így a statisztika grafikonjait (napszak, hétköznap, streak) nem torzítja.
+		/// </summary>
+		[ObservableProperty]
+		private int importedPlaytimeSeconds;
+
+		/// <summary>Kézzel megadott "utoljára játszott" dátum (UTC). A követett sessionökével együtt a későbbi számít.</summary>
+		[ObservableProperty]
+		private DateTime? importedLastPlayedUtc;
+
 		public List<Session> Sessions { get; set; } = new();
 		[JsonIgnore]
-		public int TotalPlaytimeSeconds => Sessions.Sum(s => s.DurationSeconds);
+		public int TotalPlaytimeSeconds => Sessions.Sum(s => s.DurationSeconds) + ImportedPlaytimeSeconds;
 		[JsonIgnore]
 		public int LaunchCount => Sessions.Count;
 		[JsonIgnore]
-		public DateTime? LastPlayedUtc => Sessions.Any()
-			? Sessions.Max(s => s.EndedAt)
-			: null;
+		public DateTime? LastPlayedUtc
+		{
+			get
+			{
+				DateTime? tracked = Sessions.Any() ? Sessions.Max(s => s.EndedAt) : null;
+				if (ImportedLastPlayedUtc is DateTime imported && (tracked == null || imported > tracked))
+					return imported;
+				return tracked;
+			}
+		}
 
 		/// <summary>Az exe útvonalából felismert platform (a kézi felülírástól függetlenül).</summary>
 		[JsonIgnore]
@@ -252,6 +271,13 @@ namespace LaunchPad.Model
 			OnPropertyChanged(nameof(RecentStatusLabel));
 		}
 
+		partial void OnImportedPlaytimeSecondsChanged(int value) => RefreshDerivedProperties();
+
+		partial void OnImportedLastPlayedUtcChanged(DateTime? value) => RefreshDerivedProperties();
+
+		/// <summary>A származtatott értékek (játékidő, utoljára játszott, ...) újraszámolását kéri a UI-tól (pl. session törlése után).</summary>
+		public void RefreshStats() => RefreshDerivedProperties();
+
 		partial void OnSourceChanged(string value)
 		{
 			_iconLoaded = false;
@@ -386,3 +412,5 @@ namespace LaunchPad.Model
 
 	}
 }
+
+

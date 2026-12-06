@@ -1,3 +1,4 @@
+﻿
 using LaunchPad.Helpers;
 using LaunchPad.Model;
 using System;
@@ -29,6 +30,8 @@ namespace LaunchPad.Services
 			nameof(Game.InstallRoot),
 			nameof(Game.PlatformOverride),
 			nameof(Game.CustomIconPath),
+			nameof(Game.ImportedPlaytimeSeconds),
+			nameof(Game.ImportedLastPlayedUtc),
 		};
 
 		private readonly GameStorage _storage;
@@ -404,6 +407,36 @@ namespace LaunchPad.Services
 			Save();
 		}
 
+		/// <summary>
+		/// A teljes könyvtárat lecseréli (Reset library / Import backup). Bármely szálról hívható.
+		/// A régi játékokat egyenként távolítja el, hogy minden feliratkozott (Home, Library, watcher, tray)
+		/// megkapja a Remove eseményt és leiratkozzon.
+		/// </summary>
+		public void ReplaceAllGames(IEnumerable<Game> newGames)
+		{
+			if (!_dispatcher.CheckAccess())
+			{
+				OnUi(() => ReplaceAllGames(newGames));
+				return;
+			}
+
+			var incoming = newGames.ToList();
+
+			// Importált adatban maradhat "nyitott" session; a monitor induláskor nem fut újra,
+			// ezért itt zárjuk le őket (a futó játékot a monitor a következő körben újra felveszi).
+			foreach (var game in incoming)
+				foreach (var session in game.Sessions)
+					session.IsOpen = false;
+
+			foreach (var old in Games.ToList())
+				Games.Remove(old);
+
+			foreach (var game in incoming)
+				Games.Add(game);
+
+			Save();
+		}
+
 		private void AddExcludedPath(string path)
 		{
 			if (string.IsNullOrWhiteSpace(path)) return;
@@ -495,3 +528,5 @@ namespace LaunchPad.Services
 		}
 	}
 }
+
+

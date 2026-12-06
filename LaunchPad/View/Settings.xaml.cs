@@ -1,26 +1,23 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using System.Windows;
+﻿using System.ComponentModel;
 using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Navigation;
-using System.Windows.Shapes;
+using LaunchPad.ViewModel;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace LaunchPad.View
 {
-    /// <summary>
-    /// Interaction logic for Settings.xaml
-    /// </summary>
-    public partial class Settings : UserControl
-    {
-        public Settings()
-        {
-            InitializeComponent();
-        }
-    }
+	/// <summary>
+	/// Interaction logic for Settings.xaml
+	/// </summary>
+	public partial class Settings : UserControl
+	{
+		public Settings()
+		{
+			InitializeComponent();
+
+			// A tervezőben (Visual Studio designer) nincs DI konténer.
+			if (DesignerProperties.GetIsInDesignMode(this)) return;
+
+			DataContext = App.ServiceProvider.GetRequiredService<SettingsViewModel>();
+		}
+	}
 }

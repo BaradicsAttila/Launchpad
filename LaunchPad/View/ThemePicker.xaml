@@ -1,0 +1,72 @@
+﻿<UserControl x:Class="LaunchPad.View.ThemePicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             mc:Ignorable="d"
+             d:DesignHeight="300" d:DesignWidth="600">
+	<UserControl.Resources>
+		<BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+		<Style TargetType="TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+		</Style>
+
+		<DataTemplate x:Key="ThemeCardTemplate">
+			<RadioButton GroupName="ThemeCards"
+						 Style="{StaticResource AppChoiceCard}"
+						 Width="128"
+						 Margin="0,0,10,10"
+						 IsChecked="{Binding IsSelected, Mode=OneWay}"
+						 Command="{Binding DataContext.SelectThemeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+						 CommandParameter="{Binding}">
+				<StackPanel>
+					<!-- Mini előnézet: oldalmenü + ablak + akcentus -->
+					<Border Height="52" CornerRadius="7"
+							Background="{Binding BackgroundBrush}">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="28"/>
+								<ColumnDefinition Width="*"/>
+							</Grid.ColumnDefinitions>
+
+							<Border Background="{Binding MenuBrush}" CornerRadius="7,0,0,7"/>
+							<Border Width="12" Height="12" CornerRadius="4"
+									Background="{Binding AccentBrush}" Opacity="0.45"
+									HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,10,0,0"/>
+
+							<StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0">
+								<Border Height="7" Width="44" CornerRadius="3.5" HorizontalAlignment="Left"
+										Background="{Binding AccentBrush}"/>
+								<Border Height="5" Width="32" CornerRadius="2.5" HorizontalAlignment="Left" Margin="0,6,0,0"
+										Background="{Binding TextBrush}" Opacity="0.55"/>
+							</StackPanel>
+
+							<TextBlock Grid.ColumnSpan="2" Text="+" FontSize="22" FontWeight="Light"
+									   HorizontalAlignment="Center" VerticalAlignment="Center"
+									   Visibility="{Binding ShowPlus, Converter={StaticResource BoolToVis}}"/>
+						</Grid>
+					</Border>
+
+					<TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Margin="2,9,0,0"
+							   TextTrimming="CharacterEllipsis"/>
+				</StackPanel>
+			</RadioButton>
+		</DataTemplate>
+	</UserControl.Resources>
+
+	<StackPanel>
+		<ItemsControl ItemsSource="{Binding Themes}" ItemTemplate="{StaticResource ThemeCardTemplate}">
+			<ItemsControl.ItemsPanel>
+				<ItemsPanelTemplate>
+					<WrapPanel/>
+				</ItemsPanelTemplate>
+			</ItemsControl.ItemsPanel>
+		</ItemsControl>
+
+		<Button Style="{StaticResource AppOutlineButton}"
+				Content="Customize colors..."
+				HorizontalAlignment="Left"
+				Command="{Binding CustomizeCommand}"/>
+	</StackPanel>
+</UserControl>

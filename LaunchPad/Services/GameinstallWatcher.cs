@@ -1,3 +1,4 @@
+﻿
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -16,6 +17,9 @@ namespace LaunchPad.Services
 		private readonly GameService _gameService;
 		private readonly SettingsService _settingsService;
 		private readonly List<FileSystemWatcher> _watchers = new();
+
+		// Ugyanazt a custom mappát ne figyelje kétszer (a Settingsből később is hozzáadhatók mappák).
+		private readonly HashSet<string> _customWatchedFolders = new(StringComparer.OrdinalIgnoreCase);
 		private readonly Dictionary<string, FileSystemWatcher> _exeWatchersByPath =
 			new(StringComparer.OrdinalIgnoreCase);
 
@@ -121,6 +125,7 @@ namespace LaunchPad.Services
 		public void WatchCustomFolder(string path)
 		{
 			if (_disposed || string.IsNullOrWhiteSpace(path)) return;
+			if (!_customWatchedFolders.Add(path)) return;
 
 			var watcher = TryCreateWatcher(
 				() => new FileSystemWatcher(path)
@@ -421,3 +426,5 @@ namespace LaunchPad.Services
 		}
 	}
 }
+
+

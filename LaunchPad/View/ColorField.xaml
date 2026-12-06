@@ -1,0 +1,102 @@
+﻿<UserControl x:Class="LaunchPad.View.ColorField"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+	<UserControl.Resources>
+		<Style x:Key="SliderLetter" TargetType="TextBlock">
+			<Setter Property="Width" Value="14"/>
+			<Setter Property="FontSize" Value="11"/>
+			<Setter Property="Opacity" Value="0.6"/>
+			<Setter Property="VerticalAlignment" Value="Center"/>
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+		</Style>
+	</UserControl.Resources>
+
+	<Grid Margin="0,0,0,8">
+		<Grid.ColumnDefinitions>
+			<ColumnDefinition Width="*"/>
+			<ColumnDefinition Width="Auto"/>
+			<ColumnDefinition Width="108"/>
+		</Grid.ColumnDefinitions>
+
+		<TextBlock x:Name="LabelText"
+				   VerticalAlignment="Center"
+				   FontSize="13"
+				   TextTrimming="CharacterEllipsis"
+				   Foreground="{DynamicResource AppFontColorPrimary}"/>
+
+		<!-- A színes négyzetre kattintva nyílik a csúszkás választó -->
+		<Border x:Name="Swatch"
+				Grid.Column="1"
+				Width="38" Height="30"
+				Margin="0,0,8,0"
+				CornerRadius="7"
+				BorderThickness="1"
+				BorderBrush="{DynamicResource AppTitlebarBackground}"
+				Cursor="Hand"
+				MouseLeftButtonUp="Swatch_Click"/>
+
+		<TextBox x:Name="HexBox"
+				 Grid.Column="2"
+				 Height="30"
+				 Padding="8,0"
+				 MaxLength="9"
+				 Style="{StaticResource AppTextBox}"
+				 TextChanged="HexBox_TextChanged"
+				 LostFocus="HexBox_LostFocus"/>
+
+		<Popup x:Name="PickerPopup"
+			   PlacementTarget="{Binding ElementName=Swatch}"
+			   Placement="Bottom"
+			   HorizontalOffset="-190"
+			   StaysOpen="False"
+			   AllowsTransparency="True"
+			   PopupAnimation="Fade">
+			<Border Margin="8"
+					Width="240"
+					CornerRadius="8"
+					Background="{DynamicResource AppMenuBackgroundSecondary}"
+					BorderBrush="{DynamicResource AppFontColorSecondary}"
+					BorderThickness="1"
+					Padding="14,12">
+				<Border.Effect>
+					<DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.5" Color="Black"/>
+				</Border.Effect>
+
+				<StackPanel>
+					<Grid Margin="0,0,0,6">
+						<Grid.ColumnDefinitions>
+							<ColumnDefinition Width="Auto"/>
+							<ColumnDefinition Width="*"/>
+						</Grid.ColumnDefinitions>
+						<TextBlock Text="R" Style="{StaticResource SliderLetter}"/>
+						<Slider x:Name="SliderR" Grid.Column="1" Style="{StaticResource AppSliderStyle}" ValueChanged="Slider_ValueChanged"/>
+					</Grid>
+					<Grid Margin="0,0,0,6">
+						<Grid.ColumnDefinitions>
+							<ColumnDefinition Width="Auto"/>
+							<ColumnDefinition Width="*"/>
+						</Grid.ColumnDefinitions>
+						<TextBlock Text="G" Style="{StaticResource SliderLetter}"/>
+						<Slider x:Name="SliderG" Grid.Column="1" Style="{StaticResource AppSliderStyle}" ValueChanged="Slider_ValueChanged"/>
+					</Grid>
+					<Grid Margin="0,0,0,6">
+						<Grid.ColumnDefinitions>
+							<ColumnDefinition Width="Auto"/>
+							<ColumnDefinition Width="*"/>
+						</Grid.ColumnDefinitions>
+						<TextBlock Text="B" Style="{StaticResource SliderLetter}"/>
+						<Slider x:Name="SliderB" Grid.Column="1" Style="{StaticResource AppSliderStyle}" ValueChanged="Slider_ValueChanged"/>
+					</Grid>
+					<Grid x:Name="AlphaRow" Visibility="Collapsed">
+						<Grid.ColumnDefinitions>
+							<ColumnDefinition Width="Auto"/>
+							<ColumnDefinition Width="*"/>
+						</Grid.ColumnDefinitions>
+						<TextBlock Text="A" Style="{StaticResource SliderLetter}"/>
+						<Slider x:Name="SliderA" Grid.Column="1" Style="{StaticResource AppSliderStyle}" Value="255" ValueChanged="Slider_ValueChanged"/>
+					</Grid>
+				</StackPanel>
+			</Border>
+		</Popup>
+	</Grid>
+</UserControl>

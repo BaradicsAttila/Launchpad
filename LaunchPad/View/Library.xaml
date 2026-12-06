@@ -660,8 +660,6 @@
 											  Command="{Binding PlacementTarget.Tag.OpenLocationCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
 											  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
 
-									<Border Height="1" Margin="8,4"
-											Background="{DynamicResource AppBorderColorSecondary}"/>
 
 									<!-- Exclude: csak ha a játék NEM kizárt -->
 									<MenuItem Header="Exclude from library"

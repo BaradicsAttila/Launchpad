@@ -1,3 +1,4 @@
+﻿
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -24,6 +25,18 @@ namespace LaunchPad.Services
 			WriteIndented = true,
 			PropertyNameCaseInsensitive = true
 		};
+
+		public string GamesFilePath => FilePath;
+		public string DataFolderPath => DataFolder;
+
+		/// <summary>Egy tetszőleges (pl. mentett backup) fájlból tölt be játékokat. Hibás fájlnál kivételt dob.</summary>
+		public List<Game> LoadGamesFrom(string path)
+		{
+			lock (FileLock)
+			{
+				return Parse(File.ReadAllText(path));
+			}
+		}
 
 		public List<Game> LoadGames()
 		{
@@ -90,3 +103,5 @@ namespace LaunchPad.Services
 		}
 	}
 }
+
+
