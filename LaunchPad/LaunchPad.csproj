@@ -2,6 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <ApplicationIcon>Resources\Images\Lp_Ikon.ico</ApplicationIcon>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <RootNamespace>LaunchPad</RootNamespace>
@@ -15,7 +16,6 @@
     <None Remove="Resources\Fonts\Phosphor\fill\Phosphor-Fill.ttf" />
     <None Remove="Resources\Fonts\Phosphor\regular\Phosphor.ttf" />
     <None Remove="Resources\Images\Lp_Ikon.png" />
-    <None Remove="Resources\Images\Preview.jpg" />
   </ItemGroup>
 
   <ItemGroup>
@@ -38,9 +38,6 @@
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>
     <Resource Include="Resources\Images\Lp_Ikon.png">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Resource>
-    <Resource Include="Resources\Images\Preview.jpg">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Resource>
   </ItemGroup>

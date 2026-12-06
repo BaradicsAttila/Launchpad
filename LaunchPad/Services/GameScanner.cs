@@ -1,3 +1,4 @@
+﻿
 
 
 using System.Diagnostics;
@@ -914,7 +915,9 @@ public class GameScanner
     /// </summary>
     private IEnumerable<GameScanResult> EnumerateSafe(string root)
     {
-        if (ShouldExclude(root)) yield break;
+        // A root-ot a felhasználó kifejezetten megadta, ezért az AppData / Program Files
+        // kizárások alatta nem érvényesek (pl. %AppData%\.minecraft).
+        if (ShouldExclude(root, root)) yield break;
 
         // Kozvetlenul a gyoker alatt levo exe-k - ha valaki egy mappaba
         // egyetlen exe-t masol be (portable jatek almappa nelkul), azt is
@@ -934,9 +937,9 @@ public class GameScanner
         // exe-t vesszuk fel belole, nem a mappafaban talalhato OSSZES exe-t.
         foreach (var subDir in SafeEnumerateDirectories(root))
         {
-            if (ShouldExclude(subDir)) continue;
+            if (ShouldExclude(subDir, root)) continue;
 
-            var bestExe = FindBestGameExecutable(subDir);
+            var bestExe = FindBestGameExecutable(subDir, root);
             if (bestExe == null) continue;
 
             yield return new GameScanResult
@@ -960,10 +963,10 @@ public class GameScanner
     /// a legvalloszinubb fo exe-t. Sokkal megbizhatobb, mint a puszta
     /// fajlmeret alapjan valasztas.
     /// </summary>
-    private static FileInfo? FindBestGameExecutable(string folder)
+    private static FileInfo? FindBestGameExecutable(string folder, string? userRoot = null)
     {
         var candidates = new List<FileInfo>();
-        CollectExeCandidates(folder, candidates);
+        CollectExeCandidates(folder, candidates, userRoot);
 
         if (candidates.Count == 0) return null;
         if (candidates.Count == 1) return candidates[0];
@@ -981,10 +984,10 @@ public class GameScanner
 
     private const int MaxExeSearchDepth = 8;
 
-    private static void CollectExeCandidates(string folder, List<FileInfo> candidates, int depth = 0)
+    private static void CollectExeCandidates(string folder, List<FileInfo> candidates, string? userRoot, int depth = 0)
     {
         if (depth > MaxExeSearchDepth) return;
-        if (ShouldExclude(folder)) return;
+        if (ShouldExclude(folder, userRoot)) return;
 
         foreach (var f in SafeEnumerateFiles(folder))
         {
@@ -993,7 +996,7 @@ public class GameScanner
         }
 
         foreach (var dir in SafeEnumerateDirectories(folder))
-            CollectExeCandidates(dir, candidates, depth + 1);
+            CollectExeCandidates(dir, candidates, userRoot, depth + 1);
     }
 
     // Kulcsszavak, amik a beagyazott ProductName/FileDescription metaadatban
@@ -1141,11 +1144,27 @@ public class GameScanner
         return set;
     }
 
-    private static bool ShouldExclude(string path)
+    private static bool IsUnderPath(string root, string path)
+    {
+        var r = Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar;
+        var p = Path.TrimEndingDirectorySeparator(path) + Path.DirectorySeparatorChar;
+        return p.StartsWith(r, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// userRoot: a felhasználó által kifejezetten megadott (custom) mappa. Ami alatta van, arra az
+    /// AppData / Program Files kizárás nem érvényes (pl. %AppData%\.minecraft\tlauncher.exe).
+    /// </summary>
+    private static bool ShouldExclude(string path, string? userRoot = null)
     {
         if (NeverGameFolders.Contains(Path.TrimEndingDirectorySeparator(path))) return true;
         if (ExcludedFolders.Contains(path)) return true;
-        if (IsUnderExcludedRoot(path)) return true;
+
+        // A Windows mappa alatt soha nincs játék, a felhasználó választotta gyökér alatt sem.
+        if (path.StartsWith(WindowsFolder, StringComparison.OrdinalIgnoreCase)) return true;
+
+        bool insideUserRoot = userRoot != null && IsUnderPath(userRoot, path);
+        if (!insideUserRoot && IsUnderExcludedRoot(path)) return true;
 
         if (path.Contains(@"\AppData\", StringComparison.OrdinalIgnoreCase))
         {
@@ -1245,5 +1264,3 @@ public class GameScanner
         }
     }
 }
-
-

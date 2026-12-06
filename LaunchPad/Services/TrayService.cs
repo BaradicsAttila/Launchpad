@@ -1,6 +1,9 @@
-﻿using System;
+﻿
+using System;
 using System.Collections.Specialized;
+using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -21,12 +24,11 @@ namespace LaunchPad.Services
 	/// </summary>
 	public sealed class TrayService : IDisposable
 	{
-		private const int QuickLaunchInMenu = 5;
-
 		private readonly SettingsService _settings;
 		private readonly NowPlayingViewModel _nowPlaying;
 
 		private TaskbarIcon? _icon;
+		private System.Drawing.Icon? _trayIcon;
 		private ContextMenu? _menu;
 		private bool _refreshQueued;
 		private bool _disposed;
@@ -42,9 +44,6 @@ namespace LaunchPad.Services
 		{
 			if (_icon != null || _disposed) return;
 
-			var image = new BitmapImage(new Uri("pack://application:,,,/Resources/Images/Lp_Ikon.png"));
-			image.Freeze();
-
 			_menu = new ContextMenu
 			{
 				Style = (Style)Application.Current.Resources["TrayContextMenuStyle"]
@@ -53,11 +52,24 @@ namespace LaunchPad.Services
 			_icon = new TaskbarIcon
 			{
 				ToolTipText = "LaunchPad",
-				IconSource = image,
 				ContextMenu = _menu,
 				NoLeftClickDelay = true,
 				LeftClickCommand = new RelayCommand(OpenMainWindow),
 			};
+
+			// A tálca-ikont a PNG-ből ténylegesen a tálca méretére (16/20/24 px) skálázott, valódi
+			// System.Drawing.Icon-ként adjuk át: ez megbízhatóbb, mint a nagy PNG-t az IconSource-ra bízni.
+			_trayIcon = CreateTrayIcon();
+			if (_trayIcon != null)
+			{
+				_icon.Icon = _trayIcon;
+			}
+			else
+			{
+				var image = new BitmapImage(new Uri("pack://application:,,,/Resources/Images/Lp_Ikon.png"));
+				image.Freeze();
+				_icon.IconSource = image;
+			}
 
 			// Kódból létrehozott ikonnál kell: nincs vizuális fa, ami létrehozná.
 			// Az "efficiency mode" ki van kapcsolva: nem akarjuk, hogy a Windows lelassítsa a
@@ -65,9 +77,63 @@ namespace LaunchPad.Services
 			_icon.ForceCreate(enablesEfficiencyMode: false);
 
 			_nowPlaying.RunningGames.CollectionChanged += OnListChanged;
-			_nowPlaying.QuickLaunchGames.CollectionChanged += OnListChanged;
 
 			Refresh();
+		}
+
+		private const int SM_CXSMICON = 49;
+
+		[DllImport("user32.dll")]
+		private static extern int GetSystemMetrics(int nIndex);
+
+		[DllImport("user32.dll", SetLastError = true)]
+		[return: MarshalAs(UnmanagedType.Bool)]
+		private static extern bool DestroyIcon(IntPtr hIcon);
+
+		/// <summary>
+		/// A Lp_Ikon.png-ből a tálca ikonméretére (SM_CXSMICON: 16 px 100%-os skálázásnál) skálázott ikont készít.
+		/// Null, ha valami nem sikerül - ilyenkor az IconSource tartalék él.
+		/// </summary>
+		private static System.Drawing.Icon? CreateTrayIcon()
+		{
+			try
+			{
+				var info = Application.GetResourceStream(new Uri("pack://application:,,,/Resources/Images/Lp_Ikon.png"));
+				if (info == null) return null;
+
+				int size = GetSystemMetrics(SM_CXSMICON);
+				if (size < 16) size = 16;
+
+				using var stream = info.Stream;
+				using var source = new System.Drawing.Bitmap(stream);
+				using var scaled = new System.Drawing.Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+
+				using (var g = System.Drawing.Graphics.FromImage(scaled))
+				{
+					g.Clear(System.Drawing.Color.Transparent);
+					g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+					g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
+					g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+					g.DrawImage(source, 0, 0, size, size);
+				}
+
+				IntPtr hIcon = scaled.GetHicon();
+				try
+				{
+					// A Clone saját másolatot készít, így az eredeti handle felszabadítható.
+					using var temp = System.Drawing.Icon.FromHandle(hIcon);
+					return (System.Drawing.Icon)temp.Clone();
+				}
+				finally
+				{
+					DestroyIcon(hIcon);
+				}
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"[TrayService] Tálca-ikon létrehozása sikertelen: {ex.Message}");
+				return null;
+			}
 		}
 
 		/// <summary>Az első alkalommal, amikor az ablak a tálcára kerül, egy buborék elmondja, mi történt.</summary>
@@ -110,27 +176,11 @@ namespace LaunchPad.Services
 			if (_menu == null || _icon == null || _disposed) return;
 
 			var running = _nowPlaying.RunningGames.ToList();
-			var recent = _nowPlaying.QuickLaunchGames.Where(g => !g.IsRunning).Take(QuickLaunchInMenu).ToList();
 
 			_menu.Items.Clear();
-
 			_menu.Items.Add(CreateStatusHeader(running));
 			_menu.Items.Add(CreateSeparator());
 			_menu.Items.Add(CreateItem("Open LaunchPad", OpenMainWindow, bold: true));
-
-			if (recent.Count > 0)
-			{
-				_menu.Items.Add(CreateSeparator());
-				_menu.Items.Add(CreateSectionLabel("QUICK LAUNCH"));
-				foreach (var game in recent)
-				{
-					var captured = game;
-					_menu.Items.Add(CreateItem($"\u25B6  {game.Name}", () => _nowPlaying.LaunchCommand.Execute(captured)));
-				}
-			}
-
-			_menu.Items.Add(CreateSeparator());
-			_menu.Items.Add(CreateItem("Settings", OpenSettings));
 			_menu.Items.Add(CreateItem("Exit", ExitApplication));
 
 			string tip = running.Count switch
@@ -142,7 +192,11 @@ namespace LaunchPad.Services
 			_icon.ToolTipText = tip.Length > 120 ? tip[..120] : tip;
 		}
 
-		private static FrameworkElement CreateStatusHeader(System.Collections.Generic.List<Game> running)
+		/// <summary>
+		/// A menü tetején lévő, nem kattintható státuszsor. Valódi MenuItem (saját stílussal), nem sima elem:
+		/// a WPF a nem-MenuItem elemeket alapértelmezett stílusú MenuItem-be csomagolja, az okozta a "lyukakat".
+		/// </summary>
+		private static MenuItem CreateStatusHeader(System.Collections.Generic.List<Game> running)
 		{
 			var dot = new Ellipse
 			{
@@ -171,36 +225,21 @@ namespace LaunchPad.Services
 			label.SetResourceReference(TextBlock.ForegroundProperty, "AppFontColorPrimary");
 			label.SetResourceReference(TextBlock.FontFamilyProperty, "AppFontFamily");
 
-			return new StackPanel
+			return new MenuItem
 			{
-				Orientation = Orientation.Horizontal,
-				Margin = new Thickness(12, 8, 12, 8),
-				Focusable = false,
-				Children = { dot, label },
+				Header = new StackPanel
+				{
+					Orientation = Orientation.Horizontal,
+					Children = { dot, label },
+				},
+				Style = (Style)Application.Current.Resources["TrayStatusItemStyle"],
 			};
 		}
 
-		private static FrameworkElement CreateSectionLabel(string text)
+		private static Separator CreateSeparator() => new()
 		{
-			var label = new TextBlock
-			{
-				Text = text,
-				FontSize = 10,
-				FontWeight = FontWeights.SemiBold,
-				Opacity = 0.5,
-				Margin = new Thickness(12, 4, 12, 2),
-			};
-			label.SetResourceReference(TextBlock.ForegroundProperty, "AppFontColorPrimary");
-			label.SetResourceReference(TextBlock.FontFamilyProperty, "AppFontFamily");
-			return label;
-		}
-
-		private static FrameworkElement CreateSeparator()
-		{
-			var line = new Border { Height = 1, Margin = new Thickness(8, 4, 8, 4) };
-			line.SetResourceReference(Border.BackgroundProperty, "AppBorderColorSecondary");
-			return line;
-		}
+			Style = (Style)Application.Current.Resources["TraySeparatorStyle"],
+		};
 
 		private static MenuItem CreateItem(string header, Action action, bool bold = false)
 		{
@@ -228,10 +267,12 @@ namespace LaunchPad.Services
 			_disposed = true;
 
 			_nowPlaying.RunningGames.CollectionChanged -= OnListChanged;
-			_nowPlaying.QuickLaunchGames.CollectionChanged -= OnListChanged;
 
 			try { _icon?.Dispose(); } catch { }
 			_icon = null;
+
+			try { _trayIcon?.Dispose(); } catch { }
+			_trayIcon = null;
 		}
 	}
 }

@@ -1,4 +1,5 @@
-﻿using System;
+﻿
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -136,9 +137,10 @@ namespace LaunchPad.Helpers
 
 				if (string.IsNullOrEmpty(placeholderValue))
 					return;
+
 				var placeholderBrush = ((Brush)Application.Current.Resources["AppFontColorPrimary"]).Clone();
 				placeholderBrush.Opacity = 0.7;
-				// Create the formatted text object
+
 				FormattedText text = new FormattedText(
 											placeholderValue,
 											System.Globalization.CultureInfo.CurrentCulture,
@@ -148,30 +150,37 @@ namespace LaunchPad.Helpers
 														 textBoxControl.FontWeight,
 														 textBoxControl.FontStretch),
 											textBoxControl.FontSize,
-
 											placeholderBrush,
 											VisualTreeHelper.GetDpi(textBoxControl).PixelsPerDip);
 
-				text.MaxTextWidth = System.Math.Max(textBoxControl.ActualWidth - textBoxControl.Padding.Left - textBoxControl.Padding.Right, 10);
-				text.MaxTextHeight = System.Math.Max(textBoxControl.ActualHeight, 10);
+				Point renderingOffset;
 
-				// Render based on padding of the control, to try and match where the textbox places text
-				Point renderingOffset = new Point(textBoxControl.Padding.Left, textBoxControl.Padding.Top);
-
-				// Template contains the content part; adjust sizes to try and align the text
 				if (textBoxControl.Template.FindName("PART_ContentHost", textBoxControl) is FrameworkElement part)
 				{
+					// A ContentHost pozíciója már tartalmazza a sablon külső paddingjét (alap sablon).
+					// Ha a paddingje magán a ScrollViewer-en van (AppTextBox), azt külön hozzáadjuk -
+					// a TextBox saját Padding-jét viszont NEM, különben kétszer számolódna.
 					Point partPosition = part.TransformToAncestor(textBoxControl).Transform(new Point(0, 0));
-					renderingOffset.X += partPosition.X;
-					renderingOffset.Y += partPosition.Y;
+					Thickness inner = (part as Control)?.Padding ?? new Thickness(0);
 
-					text.MaxTextWidth = System.Math.Max(part.ActualWidth - renderingOffset.X, 10);
-					text.MaxTextHeight = System.Math.Max(part.ActualHeight, 10);
-					double verticalOffset = (part.ActualHeight - text.Height) / 2;
-					renderingOffset.Y += System.Math.Max(verticalOffset, 0);
+					double width = System.Math.Max(part.ActualWidth - inner.Left - inner.Right, 10);
+					double height = System.Math.Max(part.ActualHeight - inner.Top - inner.Bottom, 10);
+
+					text.MaxTextWidth = width;
+					text.MaxTextHeight = height;
+
+					double vertical = textBoxControl.VerticalContentAlignment == VerticalAlignment.Center
+						? System.Math.Max((height - text.Height) / 2, 0)
+						: 0;
+
+					renderingOffset = new Point(partPosition.X + inner.Left, partPosition.Y + inner.Top + vertical);
 				}
-
-				// Draw the text
+				else
+				{
+					text.MaxTextWidth = System.Math.Max(textBoxControl.ActualWidth - textBoxControl.Padding.Left - textBoxControl.Padding.Right, 10);
+					text.MaxTextHeight = System.Math.Max(textBoxControl.ActualHeight, 10);
+					renderingOffset = new Point(textBoxControl.Padding.Left, textBoxControl.Padding.Top);
+				}
 
 				drawingContext.DrawText(text, renderingOffset);
 			}

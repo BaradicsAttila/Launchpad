@@ -1,4 +1,5 @@
 ﻿
+
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -222,7 +223,8 @@ namespace LaunchPad.Model
 				if (custom != null) return custom;
 			}
 
-			return IconHelper.GetIcon(Source, 128);
+			// Ha az exének nincs ikonja, a játék kezdőbetűjével készült placeholder jelenik meg.
+			return IconHelper.GetIcon(Source, 128) ?? IconHelper.CreatePlaceholder(Name);
 		}
 
 		/// <summary>A jelenleg futó session (nem szerializálódik, a monitor állítja vissza induláskor az IsOpen alapján).</summary>
@@ -412,5 +414,3 @@ namespace LaunchPad.Model
 
 	}
 }
-
-

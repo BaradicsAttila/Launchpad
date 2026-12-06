@@ -1,3 +1,4 @@
+﻿
 using System;
 using System.IO;
 using System.Linq;
@@ -77,7 +78,7 @@ namespace LaunchPad.View
 		{
 			_pickedFile = null;
 			_customIconPath = null;
-			IconPreview.Source = IconHelper.GetIcon(_game.Source, 128);
+			IconPreview.Source = IconHelper.GetIcon(_game.Source, 128) ?? IconHelper.CreatePlaceholder(_game.Name);
 		}
 
 		private void Cancel_Click(object sender, RoutedEventArgs e)

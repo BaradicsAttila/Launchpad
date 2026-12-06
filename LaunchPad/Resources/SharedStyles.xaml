@@ -1,4 +1,5 @@
-﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+﻿
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
 	<!-- =====================================================================
@@ -44,6 +45,35 @@
 							<Setter Property="Opacity" Value="0.4"/>
 						</Trigger>
 					</ControlTemplate.Triggers>
+				</ControlTemplate>
+			</Setter.Value>
+		</Setter>
+	</Style>
+
+	<!-- Státuszsor a tray menü tetején: nem kattintható, balra igazított -->
+	<Style x:Key="TrayStatusItemStyle" TargetType="MenuItem">
+		<Setter Property="OverridesDefaultStyle" Value="True"/>
+		<Setter Property="IsHitTestVisible" Value="False"/>
+		<Setter Property="Focusable" Value="False"/>
+		<Setter Property="Template">
+			<Setter.Value>
+				<ControlTemplate TargetType="MenuItem">
+					<Border Background="Transparent" Padding="12,8" Margin="0,1">
+						<ContentPresenter ContentSource="Header"
+										  HorizontalAlignment="Left"
+										  VerticalAlignment="Center"/>
+					</Border>
+				</ControlTemplate>
+			</Setter.Value>
+		</Setter>
+	</Style>
+
+	<Style x:Key="TraySeparatorStyle" TargetType="Separator">
+		<Setter Property="OverridesDefaultStyle" Value="True"/>
+		<Setter Property="Template">
+			<Setter.Value>
+				<ControlTemplate TargetType="Separator">
+					<Border Height="1" Margin="8,4" Background="{DynamicResource AppTitlebarBackground}"/>
 				</ControlTemplate>
 			</Setter.Value>
 		</Setter>

@@ -1,4 +1,6 @@
+﻿
 using System;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -43,6 +45,48 @@ namespace LaunchPad.Helpers
 		[DllImport("gdi32.dll")]
 		private static extern bool DeleteObject(IntPtr hObject);
 
+		[DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+		private static extern uint ExtractIconEx(string file, int index, IntPtr[]? large, IntPtr[]? small, uint count);
+
+		/// <summary>Az exe-ben van-e beágyazott ikon (az index -1 = az ikonok számát adja vissza).</summary>
+		private static bool HasEmbeddedIcon(string exePath)
+		{
+			try { return ExtractIconEx(exePath, -1, null, null, 0) > 0; }
+			catch { return true; }   // ha nem tudjuk eldönteni, ne tiltsuk le az ikont
+		}
+
+		/// <summary>Színes lekerekített négyzet a játék kezdőbetűjével (ha az exének nincs ikonja).</summary>
+		public static ImageSource CreatePlaceholder(string? name, int size = 128)
+		{
+			string letter = string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1].ToUpperInvariant();
+
+			var visual = new DrawingVisual();
+			using (var dc = visual.RenderOpen())
+			{
+				dc.DrawRoundedRectangle(
+					new SolidColorBrush(Color.FromRgb(0x5A, 0x3B, 0xB2)),
+					null,
+					new Rect(0, 0, size, size),
+					size * 0.2, size * 0.2);
+
+				var text = new FormattedText(
+					letter,
+					CultureInfo.CurrentCulture,
+					FlowDirection.LeftToRight,
+					new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+					size * 0.55,
+					Brushes.White,
+					1.0);
+
+				dc.DrawText(text, new Point((size - text.Width) / 2, (size - text.Height) / 2));
+			}
+
+			var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+			bitmap.Render(visual);
+			bitmap.Freeze();
+			return bitmap;
+		}
+
 		public static ImageSource? GetIcon(string? exePath, int size = 128)
 		{
 			if (string.IsNullOrEmpty(exePath)) return null;
@@ -53,7 +97,67 @@ namespace LaunchPad.Helpers
 
 			if (!File.Exists(exePath)) return null;
 
-			return GetShellIcon(exePath, size) ?? GetLegacyIcon(exePath);
+			// Ha az exe-ben nincs beágyazott ikon, a shell csak az általános Windows-ikont adná:
+			// inkább null, hogy a hívó (Game.Icon) a saját placeholder-ikont használhassa.
+			if (string.Equals(Path.GetExtension(exePath), ".exe", StringComparison.OrdinalIgnoreCase)
+				&& !HasEmbeddedIcon(exePath))
+			{
+				LogIconProblem(exePath, "no embedded icon (ExtractIconEx returned 0)");
+				return null;
+			}
+
+			// 1) Shell (nagy felbontású) ikon. Egyes (régi, alfa nélküli) ikonoknál a shell olyan bitmapet ad,
+			//    amiben minden pixel átlátszó - az "betöltődik", de üresnek látszik. Ezt kiszűrjük.
+			var shell = GetShellIcon(exePath, size);
+			if (shell != null && !IsFullyTransparent(shell)) return shell;
+			LogIconProblem(exePath, shell == null ? "shell icon failed" : "shell icon is fully transparent");
+
+			// 2) Tartalék: a klasszikus HICON alapú kiolvasás (ez a maszkot is helyesen kezeli).
+			var legacy = GetLegacyIcon(exePath);
+			if (legacy != null && !IsFullyTransparent(legacy)) return legacy;
+			LogIconProblem(exePath, legacy == null ? "legacy icon failed" : "legacy icon is fully transparent");
+
+			return null;
+		}
+
+		/// <summary>Igaz, ha a kép minden pixele teljesen átlátszó (azaz üresnek látszana).</summary>
+		private static bool IsFullyTransparent(ImageSource image)
+		{
+			if (image is not BitmapSource source) return false;
+
+			try
+			{
+				var converted = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0);
+				int stride = converted.PixelWidth * 4;
+				var pixels = new byte[stride * converted.PixelHeight];
+				converted.CopyPixels(pixels, stride, 0);
+
+				for (int i = 3; i < pixels.Length; i += 4)
+					if (pixels[i] != 0) return false;
+
+				return true;
+			}
+			catch
+			{
+				return false;   // ha nem tudjuk ellenőrizni, ne dobjuk el
+			}
+		}
+
+		/// <summary>Diagnosztika: ha egy exe ikonja nem tölthető be, a %AppData%\LaunchPad\icon.log-ba kerül.</summary>
+		private static void LogIconProblem(string exePath, string reason)
+		{
+			System.Diagnostics.Debug.WriteLine($"[IconHelper] {reason}: {exePath}");
+			try
+			{
+				var folder = Path.Combine(
+					Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+					"LaunchPad");
+				Directory.CreateDirectory(folder);
+				File.AppendAllText(
+					Path.Combine(folder, "icon.log"),
+					$"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {reason}: {exePath}{Environment.NewLine}");
+			}
+			catch { }
 		}
 
 		/// <summary>
