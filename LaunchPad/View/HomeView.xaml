@@ -1,4 +1,4 @@
-<UserControl x:Class="LaunchPad.View.HomeView"
+﻿<UserControl x:Class="LaunchPad.View.HomeView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
@@ -8,7 +8,7 @@
              d:DesignHeight="900" d:DesignWidth="1365">
     <UserControl.Resources>
 
-        <!-- ============ Play gomb: ugyanaz, mint a Library-ben (hover, nyomva, Running, tiltott állapotok) ============ -->
+        <!-- ============ Play gomb: ugyanaz, mint a Library-ben ============ -->
         <Style x:Key="PlayButtonStyle" TargetType="Button">
             <Setter Property="OverridesDefaultStyle" Value="True"/>
             <Setter Property="Height" Value="36"/>
@@ -56,11 +56,115 @@
             </Style.Triggers>
         </Style>
 
+        <!-- ============ Csillag-jelvény a kártyán: kitöltött csillag = kedvenc, kattintásra leveszi ============ -->
+        <Style x:Key="FavStarButtonStyle" TargetType="Button">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="ToolTip" Value="Remove from favourites"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="8" Background="Transparent">
+                            <TextBlock x:Name="Glyph"
+                                       Text="&#xE46A;"
+                                       FontFamily="{StaticResource IconsFill}"
+                                       FontSize="17"
+                                       Foreground="{DynamicResource AppFontColorSecondary}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <!-- Hoverre körvonalas csillag: jelzi, hogy a kattintás leveszi a kedvencek közül -->
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AppSelectedMenuItemBackground}"/>
+                                <Setter TargetName="Glyph" Property="FontFamily" Value="{StaticResource IconsDef}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ Lapozó nyíl (kör alakú, a kártyák szélén) ============ -->
+        <Style x:Key="CarouselArrowStyle" TargetType="Button">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Width" Value="40"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                CornerRadius="20"
+                                Background="{DynamicResource AppMenuBackgroundPrimary}"
+                                BorderBrush="{DynamicResource AppFontColorSecondary}"
+                                BorderThickness="1">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="12" ShadowDepth="2" Opacity="0.55" Color="Black"/>
+                            </Border.Effect>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AppBorderColorPrimary}"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.8"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ "View All" link ============ -->
+        <Style x:Key="ViewAllButtonStyle" TargetType="Button">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Foreground" Value="{DynamicResource AppFontColorSecondary}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <StackPanel x:Name="Root" Orientation="Horizontal" Background="Transparent">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                            <TextBlock Text="&#xE76C;"
+                                       FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                       FontSize="10"
+                                       Margin="6,1,0,0"
+                                       VerticalAlignment="Center"
+                                       Foreground="{TemplateBinding Foreground}"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.7"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Root" Property="Opacity" Value="0.5"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <!-- ============ A kártya kerete: hoverre lila, futó játéknál zöld ============ -->
         <Style x:Key="FavouriteCardBorderStyle" TargetType="Border">
             <Setter Property="Width" Value="230"/>
             <Setter Property="Padding" Value="8"/>
-            <Setter Property="Margin" Value="0,0,14,14"/>
+            <Setter Property="Margin" Value="0,0,14,12"/>
             <Setter Property="CornerRadius" Value="10"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="Background" Value="{DynamicResource AppBackgroundSecondary}"/>
@@ -107,16 +211,31 @@
 							   UseLayoutRounding="True"/>
                     </Border>
 
-                    <!-- Név -->
-                    <TextBlock Text="{Binding Name}"
-							   Foreground="{DynamicResource AppFontColorPrimary}"
-							   FontSize="15"
-							   FontWeight="SemiBold"
-							   Margin="0,12,0,0"
-							   TextTrimming="CharacterEllipsis"/>
+                    <!-- Név + állapot balra, csillag-jelvény jobbra (kattintásra leveszi a kedvencek közül) -->
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                    <!-- Állapot / utoljára játszott -->
-                    <TextBlock Style="{StaticResource CardStatusStyle}"/>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="{Binding Name}"
+									   Foreground="{DynamicResource AppFontColorPrimary}"
+									   FontSize="15"
+									   FontWeight="SemiBold"
+									   Margin="0,12,0,0"
+									   TextTrimming="CharacterEllipsis"/>
+
+                            <TextBlock Style="{StaticResource CardStatusStyle}"/>
+                        </StackPanel>
+
+                        <Button Grid.Column="1"
+								Style="{StaticResource FavStarButtonStyle}"
+								VerticalAlignment="Center"
+								Margin="8,0,0,4"
+								Command="{Binding DataContext.RemoveFavouriteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+								CommandParameter="{Binding}"/>
+                    </Grid>
 
                     <!-- Play gomb -->
                     <Button Style="{StaticResource PlayButtonStyle}"
@@ -164,20 +283,55 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <Border Background="{DynamicResource AppBackgroundPrimary}" CornerRadius="10" Padding="16,14,16,2">
+        <Border Background="{DynamicResource AppBackgroundPrimary}" CornerRadius="10" Padding="16,14,16,6">
             <StackPanel>
                 <Grid Margin="0,0,0,14">
                     <TextBlock Text="Favourites" Foreground="{DynamicResource AppFontColorPrimary}" FontSize="22" FontWeight="SemiBold"/>
-                    <TextBlock Text="View All" Foreground="{DynamicResource AppFontColorSecondary}" FontSize="14" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                    <Button Content="View All"
+							Style="{StaticResource ViewAllButtonStyle}"
+							HorizontalAlignment="Right"
+							VerticalAlignment="Center"
+							Command="{Binding ViewAllCommand}"/>
                 </Grid>
 
-                <ItemsControl ItemsSource="{Binding Favourites}" ItemTemplate="{StaticResource FavouriteCardTemplate}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel Orientation="Horizontal"/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                </ItemsControl>
+                <!-- ===== Egysoros, lapozható kártyasor ===== -->
+                <Grid>
+                    <ScrollViewer x:Name="FavScroll"
+								  HorizontalScrollBarVisibility="Auto"
+								  VerticalScrollBarVisibility="Disabled"
+								  Focusable="False"
+								  ScrollChanged="FavScroll_ScrollChanged"
+								  PreviewMouseWheel="FavScroll_PreviewMouseWheel"
+								  PreviewMouseLeftButtonDown="FavScroll_PreviewMouseLeftButtonDown">
+                        <ItemsControl ItemsSource="{Binding Favourites}" ItemTemplate="{StaticResource FavouriteCardTemplate}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                    </ScrollViewer>
+
+                    <!-- Bal nyíl: csak ha NEM az elején vagyunk (a kódból kapcsolódik) -->
+                    <Button x:Name="LeftArrow"
+							Style="{StaticResource CarouselArrowStyle}"
+							Content="&#xE76B;"
+							HorizontalAlignment="Left"
+							VerticalAlignment="Center"
+							Margin="6,0,0,22"
+							Visibility="Collapsed"
+							Click="LeftArrow_Click"/>
+
+                    <!-- Jobb nyíl: csak ha NEM a végén vagyunk -->
+                    <Button x:Name="RightArrow"
+							Style="{StaticResource CarouselArrowStyle}"
+							Content="&#xE76C;"
+							HorizontalAlignment="Right"
+							VerticalAlignment="Center"
+							Margin="0,0,6,22"
+							Visibility="Collapsed"
+							Click="RightArrow_Click"/>
+                </Grid>
 
                 <!-- Üres állapot: csak akkor látszik, ha nincs kedvenc -->
                 <TextBlock Text="No favourites yet. Click the star on a game in the Library and it will show up here."

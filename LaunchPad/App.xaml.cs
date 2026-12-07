@@ -1,4 +1,5 @@
-﻿using System;
+﻿
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -258,6 +259,14 @@ namespace LaunchPad
 				vm.IsSettingsSelected = true;
 		}
 
+		public void OpenLibrary()
+		{
+			ShowMainWindow();
+
+			if (_mainWindow?.DataContext is MainPageVM vm)
+				vm.IsLibrarySelected = true;
+		}
+
 		public void ExitApplication()
 		{
 			IsExiting = true;
@@ -424,3 +433,5 @@ namespace LaunchPad
 		}
 	}
 }
+
+

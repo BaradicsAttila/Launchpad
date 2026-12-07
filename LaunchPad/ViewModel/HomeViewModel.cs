@@ -1,3 +1,4 @@
+﻿
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -63,6 +64,21 @@ namespace LaunchPad.ViewModel
 			_launcher.LaunchWithFeedback(game);
 		}
 
+		/// <summary>A kártya csillagára kattintva a játék kikerül a kedvencek közül (a lista magától frissül).</summary>
+		[RelayCommand]
+		private void RemoveFavourite(Game? game)
+		{
+			if (game == null) return;
+			game.IsFavourite = false;
+		}
+
+		/// <summary>"View All": átvált a Library oldalra.</summary>
+		[RelayCommand]
+		private void ViewAll()
+		{
+			(System.Windows.Application.Current as App)?.OpenLibrary();
+		}
+
 		private void OnGamePropertyChanged(object? sender, PropertyChangedEventArgs e)
 		{
 			if (e.PropertyName != nameof(Game.IsFavourite)
@@ -94,3 +110,5 @@ namespace LaunchPad.ViewModel
 		}
 	}
 }
+
+
