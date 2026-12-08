@@ -1,0 +1,137 @@
+﻿<Window x:Class="LaunchPad.View.GameModeSetupWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Gaming modes"
+        Width="600"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Icon="/Resources/Images/Lp_Ikon.png"
+        FontFamily="{DynamicResource AppFontFamily}"
+        Foreground="{DynamicResource AppFontColorPrimary}">
+	<Window.Resources>
+		<Style x:Key="CloseButtonStyle" TargetType="Button">
+			<Setter Property="OverridesDefaultStyle" Value="True"/>
+			<Setter Property="Width" Value="46"/>
+			<Setter Property="Cursor" Value="Hand"/>
+			<Setter Property="Focusable" Value="False"/>
+			<Setter Property="ToolTip" Value="Continue"/>
+			<Setter Property="Template">
+				<Setter.Value>
+					<ControlTemplate TargetType="Button">
+						<Border x:Name="Bd" CornerRadius="0,11,0,0" Background="Transparent">
+							<TextBlock Text="&#xE711;"
+									   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+									   FontSize="10"
+									   Foreground="{DynamicResource AppFontColorPrimary}"
+									   HorizontalAlignment="Center"
+									   VerticalAlignment="Center"/>
+						</Border>
+						<ControlTemplate.Triggers>
+							<Trigger Property="IsMouseOver" Value="True">
+								<Setter TargetName="Bd" Property="Background" Value="{DynamicResource AppTitlebarBackground}"/>
+							</Trigger>
+						</ControlTemplate.Triggers>
+					</ControlTemplate>
+				</Setter.Value>
+			</Setter>
+		</Style>
+
+		<Style x:Key="CardTitle" TargetType="TextBlock">
+			<Setter Property="FontSize" Value="14"/>
+			<Setter Property="FontWeight" Value="SemiBold"/>
+			<Setter Property="TextWrapping" Value="Wrap"/>
+		</Style>
+
+		<Style x:Key="CardDesc" TargetType="TextBlock">
+			<Setter Property="FontSize" Value="12"/>
+			<Setter Property="Opacity" Value="0.65"/>
+			<Setter Property="TextWrapping" Value="Wrap"/>
+			<Setter Property="Margin" Value="0,4,0,0"/>
+		</Style>
+	</Window.Resources>
+
+	<!-- A külső Margin a vetett árnyéknak kell -->
+	<Border Margin="20"
+			CornerRadius="12"
+			Background="{DynamicResource AppBackgroundSecondary}"
+			BorderBrush="{DynamicResource AppBorderColorSecondary}"
+			BorderThickness="1">
+		<Border.Effect>
+			<DropShadowEffect BlurRadius="20" ShadowDepth="3" Opacity="0.55" Color="Black"/>
+		</Border.Effect>
+
+		<Grid>
+			<Grid.RowDefinitions>
+				<RowDefinition Height="Auto"/>
+				<RowDefinition Height="Auto"/>
+				<RowDefinition Height="Auto"/>
+			</Grid.RowDefinitions>
+
+			<!-- ===== Fejléc (húzható; az X = Continue) ===== -->
+			<Border Grid.Row="0"
+					Height="40"
+					CornerRadius="11,11,0,0"
+					Background="{DynamicResource AppMenuBackgroundPrimary}"
+					BorderBrush="{DynamicResource AppBorderColorSecondary}"
+					BorderThickness="0,0,0,1"
+					MouseLeftButtonDown="Header_MouseLeftButtonDown">
+				<Grid>
+					<StackPanel Orientation="Horizontal" Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False">
+						<Image Source="/Resources/Images/Lp_Ikon.png" Width="22" Height="22"/>
+						<TextBlock Text="LaunchPad" FontSize="15" Margin="10,0,0,0" VerticalAlignment="Center"/>
+					</StackPanel>
+					<Button Style="{StaticResource CloseButtonStyle}"
+							HorizontalAlignment="Right"
+							Click="Continue_Click"/>
+				</Grid>
+			</Border>
+
+			<!-- ===== Tartalom ===== -->
+			<StackPanel Grid.Row="1" Margin="28,22,28,0">
+				<TextBlock Text="Gaming modes" FontSize="26" FontWeight="SemiBold"/>
+				<TextBlock Text="Start Spotify, YouTube, Discord or your own apps together with a game. What should happen when you press Play?"
+						   FontSize="14" Opacity="0.7" Margin="0,4,0,18" TextWrapping="Wrap"/>
+
+				<RadioButton x:Name="AutoRadio" GroupName="Mode" Style="{StaticResource AppChoiceCard}" Margin="0,0,0,8">
+					<StackPanel>
+						<TextBlock Text="Start automatically" Style="{StaticResource CardTitle}"/>
+						<TextBlock Text="The apps you picked for a game start with it, no questions asked."
+								   Style="{StaticResource CardDesc}"/>
+					</StackPanel>
+				</RadioButton>
+
+				<RadioButton x:Name="AskRadio" GroupName="Mode" Style="{StaticResource AppChoiceCard}" Margin="0,0,0,8">
+					<StackPanel>
+						<TextBlock Text="Ask me every time" Style="{StaticResource CardTitle}"/>
+						<TextBlock Text="A small window pops up before the game starts, so you can tick what to launch with it."
+								   Style="{StaticResource CardDesc}"/>
+					</StackPanel>
+				</RadioButton>
+
+				<RadioButton x:Name="OffRadio" GroupName="Mode" IsChecked="True" Style="{StaticResource AppChoiceCard}">
+					<StackPanel>
+						<TextBlock Text="Don't start anything" Style="{StaticResource CardTitle}"/>
+						<TextBlock Text="Games just launch on their own."
+								   Style="{StaticResource CardDesc}"/>
+					</StackPanel>
+				</RadioButton>
+
+				<TextBlock Text="You can change this in Settings, and choose the apps for each game from the three-dot menu in the Library."
+						   FontSize="12" Opacity="0.6" Margin="0,16,0,0" TextWrapping="Wrap"/>
+			</StackPanel>
+
+			<!-- ===== Gomb ===== -->
+			<StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="28,20,28,24">
+				<Button Style="{StaticResource AppPrimaryButton}"
+						Content="Continue"
+						Height="38"
+						Padding="26,0"
+						Click="Continue_Click"/>
+			</StackPanel>
+		</Grid>
+	</Border>
+</Window>

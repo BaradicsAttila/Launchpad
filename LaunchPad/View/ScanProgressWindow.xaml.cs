@@ -1,3 +1,4 @@
+﻿
 using System;
 using System.ComponentModel;
 using System.Windows;
@@ -13,6 +14,9 @@ namespace LaunchPad.View
 		{
 			InitializeComponent();
 		}
+
+		/// <summary>A nagy cím átírása (pl. "Starting Steam"), ha nem a játék-szkennelésre használjuk az ablakot.</summary>
+		public void SetTitle(string title) => TitleText.Text = title;
 
 		public void Report(string value)
 		{

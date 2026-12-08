@@ -1,5 +1,6 @@
 ﻿
 
+
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -30,6 +31,20 @@ namespace LaunchPad.Model
 		private bool isDeleted;
 		[ObservableProperty]
 		private bool _isExcluded;
+
+		/// <summary>Játékonkénti felülírás: null = a Settings alapértelmezése érvényes.</summary>
+		[ObservableProperty]
+		private LaunchBehavior? launchBehaviorOverride;
+
+		/// <summary>
+		/// A Steam induljon-e a játék előtt. Null = automatikus (Steam játéknál igen, másnál nem).
+		/// </summary>
+		[ObservableProperty]
+		private bool? startSteamFirst;
+
+		/// <summary>A játékkal együtt indítandó appok azonosítói (Spotify, YouTube, Discord, egyéni exe-k).</summary>
+		[ObservableProperty]
+		private List<string> gameModeIds = new();
 
 		/// <summary>
 		/// A játék telepítési mappája. A GameProcessMonitor ez alapján ismeri fel a futását:
@@ -83,6 +98,10 @@ namespace LaunchPad.Model
 		/// <summary>Az exe útvonalából felismert platform (a kézi felülírástól függetlenül).</summary>
 		[JsonIgnore]
 		public string DetectedPlatform => DetectPlatform(Source);
+
+		/// <summary>Igaz, ha a játék előtt el kell indítani a Steamet (kézi beállítás, vagy Steam játéknál automatikusan).</summary>
+		[JsonIgnore]
+		public bool ShouldStartSteam => StartSteamFirst ?? string.Equals(Platform, "Steam", StringComparison.OrdinalIgnoreCase);
 
 		/// <summary>A ténylegesen használt platform: a kézi beállítás, vagy ha nincs, az automatikus.</summary>
 		[JsonIgnore]

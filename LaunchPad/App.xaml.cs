@@ -1,4 +1,5 @@
 ﻿
+
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -95,6 +96,7 @@ namespace LaunchPad
 			services.AddSingleton<GameScanner>();
 			services.AddSingleton<GameInstallWatcher>();
 			services.AddSingleton<GameProcessMonitor>();
+			services.AddSingleton<GameModeService>();
 			services.AddSingleton<GameLauncher>();
 			services.AddSingleton<NowPlayingViewModel>();
 			services.AddSingleton<TrayService>();
@@ -124,6 +126,16 @@ namespace LaunchPad
 
 			// Windowsszal indult + "Start in tray": csendben, ablak nélkül.
 			bool startHidden = isAutostart && settingsService.Current.StartupMode == StartupMode.Tray;
+
+			// Gaming modes: mi történjen a Play gombnál (első indításkor, és a régi felhasználóknál is egyszer).
+			// Csendes (tray) indításnál nem jön fel ablak, a kérdés a következő rendes indításkor lesz.
+			if (!startHidden && !settingsService.Current.GameModeSetupCompleted)
+			{
+				new GameModeSetupWindow().ShowDialog();
+
+				settingsService.Current.GameModeSetupCompleted = true;
+				settingsService.Save();
+			}
 
 			// Az "első indítás" a beállításokban is nyilván van tartva: ha az első scan nem talál
 			// semmit, a custom mappák ablak akkor sem jön fel minden indításkor újra.
@@ -433,5 +445,3 @@ namespace LaunchPad
 		}
 	}
 }
-
-

@@ -1,4 +1,5 @@
-﻿using System;
+﻿
+using System;
 using System.Windows;
 using System.Windows.Media;
 using LaunchPad.Helpers;
@@ -144,6 +145,10 @@ namespace LaunchPad.Services
 				FirstRunCompleted = old.FirstRunCompleted,
 				InitialSetupCompleted = true,
 				TrayHintShown = old.TrayHintShown,
+				// A gaming modes beállításai a könyvtárhoz tartoznak, nem a kinézethez: megmaradnak.
+				GameModeBehavior = old.GameModeBehavior,
+				GameModeSetupCompleted = old.GameModeSetupCompleted,
+				CustomGameModeApps = old.CustomGameModeApps,
 			};
 
 			Current = fresh;

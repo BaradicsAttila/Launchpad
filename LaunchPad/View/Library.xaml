@@ -1,4 +1,5 @@
 ﻿
+
 <UserControl x:Class="LaunchPad.View.Library"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -656,6 +657,27 @@
 											  Command="{Binding PlacementTarget.Tag.ChangeExePathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
 											  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
 
+									<MenuItem Header="Set gaming modes..."
+											  Style="{StaticResource AppMenuItemStyle}"
+											  Command="{Binding PlacementTarget.Tag.EditGameModesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+											  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+
+									<!-- Close game: csak ha a játék épp fut (szép bezárás, mint az X gomb) -->
+									<MenuItem Header="Close game"
+											  Command="{Binding PlacementTarget.Tag.CloseGameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+											  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+										<MenuItem.Style>
+											<Style TargetType="MenuItem" BasedOn="{StaticResource AppMenuItemStyle}">
+												<Setter Property="Visibility" Value="Collapsed"/>
+												<Style.Triggers>
+													<DataTrigger Binding="{Binding PlacementTarget.DataContext.IsRunning, RelativeSource={RelativeSource AncestorType=ContextMenu}}" Value="True">
+														<Setter Property="Visibility" Value="Visible"/>
+													</DataTrigger>
+												</Style.Triggers>
+											</Style>
+										</MenuItem.Style>
+									</MenuItem>
+
 									<MenuItem Header="Open file location"
 											  Style="{StaticResource AppMenuItemStyle}"
 											  Command="{Binding PlacementTarget.Tag.OpenLocationCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -988,5 +1010,3 @@
 		</ItemsControl>
 	</Grid>
 </UserControl>
-
-

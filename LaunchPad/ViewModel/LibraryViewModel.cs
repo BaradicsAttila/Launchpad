@@ -1,3 +1,4 @@
+﻿
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -28,6 +29,7 @@ namespace LaunchPad.ViewModel
 
 		private readonly GameService _gameService;
 		private readonly GameLauncher _launcher;
+		private readonly GameModeService _modes;
 
 		private bool _disposed;
 		private bool _suspendSort;
@@ -66,10 +68,11 @@ namespace LaunchPad.ViewModel
 			_ => SortDescending ? "Z → A (click to reverse)" : "A → Z (click to reverse)",
 		};
 
-		public LibraryViewModel(GameService gameService, GameLauncher launcher)
+		public LibraryViewModel(GameService gameService, GameLauncher launcher, GameModeService modes)
 		{
 			_gameService = gameService;
 			_launcher = launcher;
+			_modes = modes;
 
 			// Alapból csak az "Every game" chip van kijelölve
 			ShowFilter = new FilterGroup(
@@ -243,10 +246,10 @@ namespace LaunchPad.ViewModel
 		// -------------------------------------------------------------------
 
 		[RelayCommand]
-		private void LaunchGame(Game? game)
+		private async Task LaunchGame(Game? game)
 		{
 			if (game == null) return;
-			_launcher.LaunchWithFeedback(game);
+			await _launcher.LaunchWithFeedbackAsync(game);
 		}
 
 		[RelayCommand]
@@ -254,6 +257,43 @@ namespace LaunchPad.ViewModel
 		{
 			if (game == null) return;
 			game.IsFavourite = !game.IsFavourite;
+		}
+
+		/// <summary>
+		/// A "Set gaming modes..." menüpont: a játék viselkedése (Default / Automatically / Ask / Don't start),
+		/// a hozzá tartozó appok és a Steam-kapcsoló. Mentés után a PropertyChanged-en keresztül magától mentődik.
+		/// </summary>
+		[RelayCommand]
+		private void EditGameModes(Game? game)
+		{
+			if (game == null) return;
+
+			var owner = Application.Current.MainWindow is { IsVisible: true } main ? main : null;
+			var window = new GameModeWindow(game, GameModeWindowMode.Edit, _modes, owner);
+
+			if (window.ShowDialog() != true) return;
+
+			game.LaunchBehaviorOverride = window.SelectedBehavior;
+			_modes.ApplyChoice(game, window.SelectedToolIds, window.StartSteam);
+		}
+
+		/// <summary>
+		/// "Close game": szépen bezárja a játékot (mintha az X-re kattintanánk), nem a feladat befejezése.
+		/// </summary>
+		[RelayCommand]
+		private void CloseGame(Game? game)
+		{
+			if (game == null || !game.IsRunning) return;
+
+			if (_launcher.CloseGame(game) == 0)
+			{
+				MessageBox.Show(
+					Application.Current.MainWindow,
+					"The game did not react to the close request. It may still be loading or have no window you can close - try closing it from the game itself.",
+					"LaunchPad",
+					MessageBoxButton.OK,
+					MessageBoxImage.Information);
+			}
 		}
 
 		[RelayCommand]

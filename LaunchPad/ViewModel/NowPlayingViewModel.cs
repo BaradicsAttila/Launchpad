@@ -1,3 +1,4 @@
+﻿
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -66,10 +67,10 @@ namespace LaunchPad.ViewModel
 
 		/// <summary>Játék indítása a Quick Launch listából. A session nyitását a GameProcessMonitor végzi.</summary>
 		[RelayCommand]
-		private void Launch(Game? game)
+		private async Task Launch(Game? game)
 		{
 			if (game == null) return;
-			_launcher.LaunchWithFeedback(game);
+			await _launcher.LaunchWithFeedbackAsync(game);
 		}
 
 		// -------------------------------------------------------------------

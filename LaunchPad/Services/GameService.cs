@@ -1,4 +1,5 @@
 ﻿
+
 using LaunchPad.Helpers;
 using LaunchPad.Model;
 using System;
@@ -32,6 +33,9 @@ namespace LaunchPad.Services
 			nameof(Game.CustomIconPath),
 			nameof(Game.ImportedPlaytimeSeconds),
 			nameof(Game.ImportedLastPlayedUtc),
+			nameof(Game.LaunchBehaviorOverride),
+			nameof(Game.StartSteamFirst),
+			nameof(Game.GameModeIds),
 		};
 
 		private readonly GameStorage _storage;
@@ -528,5 +532,3 @@ namespace LaunchPad.Services
 		}
 	}
 }
-
-

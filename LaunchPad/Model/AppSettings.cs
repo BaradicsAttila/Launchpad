@@ -1,4 +1,5 @@
-﻿using System;
+﻿
+using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
@@ -66,5 +67,17 @@ namespace LaunchPad.Model
 
 		/// <summary>A "az app a tálcán fut tovább" buborék egyszer már megjelent.</summary>
 		public bool TrayHintShown { get; set; }
+
+		// ---------------- GAMING MODES ----------------
+
+		/// <summary>Mi történjen a Play gombnál (a játékonkénti beállítás felülírhatja).</summary>
+		[JsonConverter(typeof(JsonStringEnumConverter))]
+		public LaunchBehavior GameModeBehavior { get; set; } = LaunchBehavior.Off;
+
+		/// <summary>Az "induljon-e valami a játékkal" első indításkori kérdés már lement.</summary>
+		public bool GameModeSetupCompleted { get; set; }
+
+		/// <summary>A felhasználó által felvett egyéni appok (exe-k), amik a játékkal együtt indíthatók.</summary>
+		public List<CustomGameModeApp> CustomGameModeApps { get; set; } = new();
 	}
 }

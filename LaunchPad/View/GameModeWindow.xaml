@@ -1,0 +1,157 @@
+﻿<Window x:Class="LaunchPad.View.GameModeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Gaming modes"
+        Width="500"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Icon="/Resources/Images/Lp_Ikon.png"
+        Background="{DynamicResource AppBackgroundSecondary}"
+        Foreground="{DynamicResource AppFontColorPrimary}"
+        FontFamily="{DynamicResource AppFontFamily}">
+	<Window.Resources>
+
+		<Style x:Key="FieldLabel" TargetType="TextBlock">
+			<Setter Property="FontSize" Value="11"/>
+			<Setter Property="FontWeight" Value="SemiBold"/>
+			<Setter Property="Opacity" Value="0.55"/>
+			<Setter Property="Margin" Value="0,20,0,8"/>
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+		</Style>
+
+		<Style x:Key="HintText" TargetType="TextBlock">
+			<Setter Property="FontSize" Value="12"/>
+			<Setter Property="Opacity" Value="0.6"/>
+			<Setter Property="TextWrapping" Value="Wrap"/>
+			<Setter Property="Margin" Value="0,2,0,0"/>
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+		</Style>
+
+		<!-- App-chip (pirula) stílusú CheckBox - mint a Library szűrőjében -->
+		<Style x:Key="ToolChipStyle" TargetType="CheckBox">
+			<Setter Property="OverridesDefaultStyle" Value="True"/>
+			<Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+			<Setter Property="Cursor" Value="Hand"/>
+			<Setter Property="Margin" Value="0,0,6,6"/>
+			<Setter Property="Template">
+				<Setter.Value>
+					<ControlTemplate TargetType="CheckBox">
+						<Border x:Name="Chip"
+								CornerRadius="14"
+								Padding="15,7"
+								Background="{DynamicResource AppBackgroundPrimary}"
+								BorderBrush="{DynamicResource AppTitlebarBackground}"
+								BorderThickness="1">
+							<TextBlock x:Name="Label"
+									   Text="{TemplateBinding Content}"
+									   FontSize="13"
+									   Foreground="{DynamicResource AppFontColorPrimary}"/>
+						</Border>
+						<ControlTemplate.Triggers>
+							<Trigger Property="IsMouseOver" Value="True">
+								<Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource AppFontColorSecondary}"/>
+							</Trigger>
+							<Trigger Property="IsChecked" Value="True">
+								<Setter TargetName="Chip" Property="Background" Value="{DynamicResource AppSelectedMenuItemBackground}"/>
+								<Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource AppFontColorSecondary}"/>
+								<Setter TargetName="Label" Property="Foreground" Value="{DynamicResource AppFontColorSecondary}"/>
+							</Trigger>
+						</ControlTemplate.Triggers>
+					</ControlTemplate>
+				</Setter.Value>
+			</Setter>
+		</Style>
+	</Window.Resources>
+
+	<Grid Margin="24,22,24,20">
+		<Grid.RowDefinitions>
+			<RowDefinition Height="Auto"/>
+			<RowDefinition Height="*"/>
+			<RowDefinition Height="Auto"/>
+		</Grid.RowDefinitions>
+
+		<!-- ===== Fejléc ===== -->
+		<StackPanel Grid.Row="0">
+			<TextBlock x:Name="TitleText" Text="Gaming modes" FontSize="22" FontWeight="SemiBold"
+					   TextTrimming="CharacterEllipsis"/>
+			<TextBlock x:Name="SubtitleText" FontSize="13" Opacity="0.7" Margin="0,4,0,0"
+					   TextWrapping="Wrap"/>
+		</StackPanel>
+
+		<!-- ===== Tartalom ===== -->
+		<ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+			<StackPanel Margin="0,0,0,4">
+
+				<!-- Mi történjen a Play-nél (csak a "Set gaming modes" ablakban) -->
+				<StackPanel x:Name="BehaviorSection">
+					<TextBlock Text="WHEN I PRESS PLAY" Style="{StaticResource FieldLabel}"/>
+					<WrapPanel>
+						<RadioButton GroupName="Behavior" Style="{StaticResource AppChipRadio}" Content="Default" Tag="Default"/>
+						<RadioButton GroupName="Behavior" Style="{StaticResource AppChipRadio}" Content="Automatically" Tag="Auto"/>
+						<RadioButton GroupName="Behavior" Style="{StaticResource AppChipRadio}" Content="Ask me" Tag="Ask"/>
+						<RadioButton GroupName="Behavior" Style="{StaticResource AppChipRadio}" Content="Don't start anything" Tag="Off"/>
+					</WrapPanel>
+					<TextBlock x:Name="BehaviorHint" Style="{StaticResource HintText}"/>
+				</StackPanel>
+
+				<!-- Appok -->
+				<TextBlock x:Name="ToolsLabel" Text="START WITH THIS GAME" Style="{StaticResource FieldLabel}"/>
+				<ItemsControl x:Name="ToolsList">
+					<ItemsControl.ItemsPanel>
+						<ItemsPanelTemplate>
+							<WrapPanel/>
+						</ItemsPanelTemplate>
+					</ItemsControl.ItemsPanel>
+					<ItemsControl.ItemTemplate>
+						<DataTemplate>
+							<CheckBox Style="{StaticResource ToolChipStyle}"
+									  Content="{Binding Name}"
+									  IsChecked="{Binding IsChecked, Mode=TwoWay}"/>
+						</DataTemplate>
+					</ItemsControl.ItemTemplate>
+				</ItemsControl>
+				<TextBlock Text="Want your own apps here? Add their exe in Settings, under Gaming modes."
+						   Style="{StaticResource HintText}"/>
+
+				<!-- Steam -->
+				<TextBlock Text="STEAM" Style="{StaticResource FieldLabel}"/>
+				<Grid>
+					<Grid.ColumnDefinitions>
+						<ColumnDefinition Width="*"/>
+						<ColumnDefinition Width="Auto"/>
+					</Grid.ColumnDefinitions>
+					<StackPanel Margin="0,0,16,0">
+						<TextBlock Text="Start Steam before launching the game" FontSize="13" FontWeight="SemiBold"
+								   TextWrapping="Wrap"/>
+						<TextBlock Text="Steam starts in the tray first and the game waits until it is ready. On by default for Steam games."
+								   Style="{StaticResource HintText}"/>
+					</StackPanel>
+					<CheckBox x:Name="SteamToggle" Grid.Column="1" Style="{StaticResource AppToggleSwitch}"
+							  VerticalAlignment="Center"/>
+				</Grid>
+
+				<!-- Megjegyzés (csak indításkori popupban) -->
+				<Grid x:Name="RememberSection" Margin="0,18,0,0">
+					<Grid.ColumnDefinitions>
+						<ColumnDefinition Width="*"/>
+						<ColumnDefinition Width="Auto"/>
+					</Grid.ColumnDefinitions>
+					<TextBlock Text="Remember this choice for this game" FontSize="13" FontWeight="SemiBold"
+							   VerticalAlignment="Center" Margin="0,0,16,0" TextWrapping="Wrap"/>
+					<CheckBox x:Name="RememberToggle" Grid.Column="1" Style="{StaticResource AppToggleSwitch}"
+							  VerticalAlignment="Center"/>
+				</Grid>
+			</StackPanel>
+		</ScrollViewer>
+
+		<!-- ===== Gombok ===== -->
+		<StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+			<Button Content="Cancel" Style="{StaticResource AppGhostButton}" Margin="0,0,8,0"
+					IsCancel="True" Click="Cancel_Click"/>
+			<Button x:Name="OkButton" Content="Save" Style="{StaticResource AppPrimaryButton}"
+					IsDefault="True" Click="Ok_Click"/>
+		</StackPanel>
+	</Grid>
+</Window>

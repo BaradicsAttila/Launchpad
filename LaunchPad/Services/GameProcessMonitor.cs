@@ -1,3 +1,4 @@
+﻿
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -146,6 +147,45 @@ namespace LaunchPad.Services
 		{
 			_stopped = true;
 			try { _cts?.Cancel(); } catch { }
+		}
+
+		/// <summary>
+		/// Szépen bezárja a játékot: a játék processzeinek főablakára bezárási kérést küld (mintha az X-re kattintottunk
+		/// volna). NEM öli ki a processzt. Visszaadja, hány processz kapott kérést (0 = egyik sem reagált, pl. nincs ablaka).
+		/// A UI szálról hívandó.
+		/// </summary>
+		public int RequestClose(Game game)
+		{
+			var exact = PathHelper.NormalizeFile(game.Source);
+			if (exact == null) return 0;
+
+			var matcher = new Matcher(game, exact, PathHelper.NormalizeInstallRoot(game.InstallRoot), Path.GetFileName(exact));
+
+			List<RunningProcess> processes;
+			try { processes = _scanner.Snapshot(); }
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"[GameProcessMonitor] RequestClose pillanatkép hiba: {ex.Message}");
+				return 0;
+			}
+
+			int closed = 0;
+			foreach (var running in processes.Where(p => IsMatch(matcher, p)))
+			{
+				try
+				{
+					using var process = Process.GetProcessById(running.Pid);
+					if (!process.HasExited && process.CloseMainWindow())
+						closed++;
+				}
+				catch (Exception ex)
+				{
+					// A processz közben kilépett, vagy nem érhető el: nem gond.
+					Debug.WriteLine($"[GameProcessMonitor] Bezárás ({running.ExeName}): {ex.Message}");
+				}
+			}
+
+			return closed;
 		}
 
 		/// <summary>Indítás után sűrűbb figyelés + azonnali kör, hogy a session gyorsan megjelenjen.</summary>
