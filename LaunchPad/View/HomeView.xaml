@@ -5,6 +5,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:local="clr-namespace:LaunchPad.View"
+             xmlns:helpers="clr-namespace:LaunchPad.Helpers"
              mc:Ignorable="d" 
              d:DesignHeight="900" d:DesignWidth="1365">
     <UserControl.Resources>
@@ -276,7 +277,10 @@
                 </StackPanel>
             </Border>
         </DataTemplate>
-    <!-- ============ ÚJ: a Home alsó része ("This week" + "Most played this week") ============ -->
+    <!-- ============ Home v2: hero, picker kártya, recently added, csempék ============ -->
+        <helpers:PlatformBrushConverter x:Key="PlatformBrush"/>
+        <helpers:PlatformGlyphConverter x:Key="PlatformGlyph"/>
+
         <Style x:Key="HomeText" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
         </Style>
@@ -284,112 +288,149 @@
         <Style x:Key="HomePanelStyle" TargetType="Border">
             <Setter Property="Background" Value="{DynamicResource AppBackgroundPrimary}"/>
             <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="18,16,18,8"/>
+            <Setter Property="Padding" Value="18,14,18,8"/>
         </Style>
 
         <Style x:Key="HomePanelTitleStyle" TargetType="TextBlock" BasedOn="{StaticResource HomeText}">
-            <Setter Property="FontSize" Value="20"/>
+            <Setter Property="FontSize" Value="18"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Margin" Value="0,0,0,14"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
         </Style>
 
-        <Style x:Key="HomeBarStyle" TargetType="ProgressBar">
-            <Setter Property="Minimum" Value="0"/>
-            <Setter Property="Maximum" Value="1"/>
-            <Setter Property="Height" Value="6"/>
-            <Setter Property="Foreground" Value="{DynamicResource AppBorderColorPrimary}"/>
-            <Setter Property="Background" Value="{DynamicResource AppBackgroundSecondary}"/>
+        <!-- Hero statisztika: felirat + érték -->
+        <Style x:Key="HeroStatLabel" TargetType="TextBlock" BasedOn="{StaticResource HomeText}">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Opacity" Value="0.55"/>
+        </Style>
+
+        <Style x:Key="HeroStatValue" TargetType="TextBlock" BasedOn="{StaticResource HomeText}">
+            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,4,0,0"/>
+            <Setter Property="Foreground" Value="{DynamicResource AppFontColorSecondary}"/>
+        </Style>
+
+        <!-- "What should I play?" kártya: egy nagy, kattintható gomb -->
+        <Style x:Key="PickCardStyle" TargetType="Button">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="ProgressBar">
-                        <Grid>
-                            <Border x:Name="PART_Track" CornerRadius="3" Background="{TemplateBinding Background}"/>
-                            <Border x:Name="PART_Indicator" CornerRadius="3" HorizontalAlignment="Left"
-                                    Background="{TemplateBinding Foreground}"/>
-                        </Grid>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Card" CornerRadius="10" Padding="26,22"
+                                Background="{DynamicResource AppBackgroundPrimary}"
+                                BorderBrush="{DynamicResource AppBorderColorSecondary}" BorderThickness="1">
+                            <Grid>
+                                <Border x:Name="Glow" CornerRadius="10" IsHitTestVisible="False" Opacity="0.7"
+                                        Background="{DynamicResource AppSelectedMenuItemBackground}" Margin="-26,-22">
+                                    <Border.OpacityMask>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#FF000000" Offset="0"/>
+                                            <GradientStop Color="#00000000" Offset="0.7"/>
+                                        </LinearGradientBrush>
+                                    </Border.OpacityMask>
+                                </Border>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AppFontColorSecondary}"/>
+                                <Setter TargetName="Glow" Property="Opacity" Value="1"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Card" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
 
-        <!-- Kis csempe -->
-        <DataTemplate x:Key="HomeTileTemplate">
-            <Border Margin="0,0,10,0" Padding="14,12" CornerRadius="8"
-                    Background="{DynamicResource AppBackgroundSecondary}"
-                    BorderBrush="{DynamicResource AppBorderColorSecondary}" BorderThickness="1">
-                <StackPanel>
-                    <TextBlock Text="{Binding Label}" Style="{StaticResource HomeText}" FontSize="11" FontWeight="SemiBold" Opacity="0.55"/>
-                    <TextBlock Text="{Binding Value}" FontSize="24" FontWeight="SemiBold" Margin="0,5,0,2"
-                               Foreground="{DynamicResource AppFontColorSecondary}" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock Text="{Binding Caption}" Style="{StaticResource HomeText}" FontSize="12" Opacity="0.6"
-                               TextTrimming="CharacterEllipsis"/>
-                </StackPanel>
-            </Border>
-        </DataTemplate>
+        <!-- Recently added: csillag gomb (üres körvonal = nem kedvenc, kitöltött = kedvenc) -->
+        <Style x:Key="RecentStarButtonStyle" TargetType="Button">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Width" Value="36"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="8" Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AppSelectedMenuItemBackground}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
-        <!-- Oszlop (az utolsó 7 nap) -->
-        <DataTemplate x:Key="HomeColumnTemplate">
-            <Grid Margin="4,0">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="18"/>
-                    <RowDefinition Height="110"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
-                <TextBlock Text="{Binding ValueText}" Style="{StaticResource HomeText}" FontSize="10" Opacity="0.65"
-                           HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,4"/>
-
-                <Border Grid.Row="1" Height="{Binding BarHeight}" MaxWidth="36"
-                        VerticalAlignment="Bottom" CornerRadius="5,5,2,2">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="Background" Value="{DynamicResource AppBorderColorPrimary}"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsHighlighted}" Value="True">
-                                    <Setter Property="Background" Value="{DynamicResource AppFontColorSecondary}"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding HasValue}" Value="False">
-                                    <Setter Property="Opacity" Value="0.25"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                </Border>
-
-                <TextBlock Grid.Row="2" Text="{Binding Label}" Style="{StaticResource HomeText}" FontSize="11" Opacity="0.7"
-                           HorizontalAlignment="Center" Margin="0,8,0,0"/>
-            </Grid>
-        </DataTemplate>
-
-        <!-- Legtöbbet játszott a héten -->
-        <DataTemplate x:Key="HomeRankedTemplate">
-            <Grid Margin="0,0,0,14">
+        <!-- Egy sor a Recently added listában -->
+        <DataTemplate x:Key="RecentlyAddedTemplate">
+            <Grid Height="50">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="22"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Text="{Binding Rank}" Style="{StaticResource HomeText}" FontSize="14" FontWeight="SemiBold" Opacity="0.45"
-                           VerticalAlignment="Center"/>
-
-                <Border Grid.Column="1" Width="40" Height="40" CornerRadius="9" Padding="5" Margin="0,0,12,0"
+                <Border Width="38" Height="38" CornerRadius="9" Padding="4" Margin="0,0,12,0"
                         Background="{DynamicResource AppBackgroundSecondary}">
-                    <Image Source="{Binding Icon}" RenderOptions.BitmapScalingMode="HighQuality" Stretch="Uniform"/>
+                    <Image Source="{Binding Game.Icon}" Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
                 </Border>
 
-                <StackPanel Grid.Column="2" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding Name}" Style="{StaticResource HomeText}" FontSize="14" FontWeight="SemiBold"
-                               TextTrimming="CharacterEllipsis"/>
-                    <ProgressBar Style="{StaticResource HomeBarStyle}" Value="{Binding Fraction, Mode=OneWay}" Margin="0,6,0,4"/>
-                    <TextBlock Text="{Binding Caption}" Style="{StaticResource HomeText}" FontSize="11" Opacity="0.6"
-                               TextTrimming="CharacterEllipsis"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Game.Name}" Style="{StaticResource HomeText}"
+                               FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Caption}" Style="{StaticResource HomeText}"
+                               FontSize="11" Opacity="0.6" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
 
-                <TextBlock Grid.Column="3" Text="{Binding ValueText}" Style="{StaticResource HomeText}" FontSize="14" FontWeight="SemiBold"
-                           Margin="14,2,0,0" VerticalAlignment="Top"/>
+                <Button Grid.Column="2" Style="{StaticResource RecentStarButtonStyle}"
+                        ToolTip="Favourite"
+                        Command="{Binding DataContext.ToggleFavouriteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                        CommandParameter="{Binding Game}">
+                    <TextBlock Text="&#xE46A;" FontSize="19">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontFamily" Value="{StaticResource IconsDef}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource AppFontColorSecondary}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Game.IsFavourite}" Value="True">
+                                        <Setter Property="FontFamily" Value="{StaticResource IconsFill}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </Button>
             </Grid>
+        </DataTemplate>
+
+        <!-- Csempe -->
+        <DataTemplate x:Key="HomeTileTemplate">
+            <Border Margin="0,0,10,0" Padding="16,13" CornerRadius="10"
+                    Background="{DynamicResource AppBackgroundPrimary}">
+                <StackPanel>
+                    <TextBlock Text="{Binding Label}" Style="{StaticResource HomeText}" FontSize="11" FontWeight="SemiBold" Opacity="0.55"/>
+                    <TextBlock Text="{Binding Value}" FontSize="22" FontWeight="SemiBold" Margin="0,5,0,2"
+                               Foreground="{DynamicResource AppFontColorSecondary}" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding Caption}" Style="{StaticResource HomeText}" FontSize="12" Opacity="0.6"
+                               TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+            </Border>
         </DataTemplate>
     </UserControl.Resources>
 
@@ -399,7 +440,21 @@
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <Border Background="{DynamicResource AppBackgroundPrimary}" CornerRadius="10" Padding="16,14,16,6">
+        <!-- ===== FELSŐ SOR: Favourites; ha fut egy játék, a helyén a hero kártya ===== -->
+        <Grid Grid.Row="0">
+
+            <Grid>
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasHero}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
+
+                <Border Background="{DynamicResource AppBackgroundPrimary}" CornerRadius="10" Padding="16,14,16,6">
             <StackPanel>
                 <Grid Margin="0,0,0,14">
                     <TextBlock Text="Favourites" Foreground="{DynamicResource AppFontColorPrimary}" FontSize="22" FontWeight="SemiBold"/>
@@ -469,86 +524,206 @@
                 </TextBlock>
             </StackPanel>
         </Border>
+            </Grid>
 
-        <!-- ===== ÚJ: alsó sor - heti áttekintés + a hét legtöbbet játszott játékai ===== -->
+            <!-- ===== HERO ===== -->
+            <Border MinHeight="350" CornerRadius="10" ClipToBounds="True"
+                    Background="{DynamicResource AppBackgroundPrimary}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasHero}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.45"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </DataTrigger.EnterActions>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+
+                <Grid>
+                    <!-- Lágy akcentus-fény a bal oldalon -->
+                    <Border IsHitTestVisible="False" Background="{DynamicResource AppSelectedMenuItemBackground}">
+                        <Border.OpacityMask>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                <GradientStop Color="#FF000000" Offset="0"/>
+                                <GradientStop Color="#00000000" Offset="0.8"/>
+                            </LinearGradientBrush>
+                        </Border.OpacityMask>
+                    </Border>
+
+                    <Grid Margin="36,28" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Nagy ikon -->
+                        <Border Width="230" Height="230" CornerRadius="18" Padding="18"
+                                Background="{DynamicResource AppBackgroundSecondary}"
+                                BorderBrush="{DynamicResource AppBorderColorSecondary}" BorderThickness="1">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="28" ShadowDepth="4" Opacity="0.45" Color="Black"/>
+                            </Border.Effect>
+                            <Image Source="{Binding HeroGame.Icon}" Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality"/>
+                        </Border>
+
+                        <StackPanel Grid.Column="1" Margin="40,0,0,0" VerticalAlignment="Center">
+
+                            <!-- Playing now -->
+                            <Border HorizontalAlignment="Left" CornerRadius="12" Padding="11,4" Background="#1E3A2A">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="8" Height="8" Fill="LimeGreen" VerticalAlignment="Center"/>
+                                    <TextBlock Text="PLAYING NOW" Foreground="LimeGreen" FontSize="11" FontWeight="Bold"
+                                               Margin="8,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="{Binding HeroGame.Name}" Style="{StaticResource HomeText}"
+                                       FontSize="36" FontWeight="SemiBold" Margin="0,14,0,0"
+                                       TextTrimming="CharacterEllipsis"/>
+
+                            <!-- Platform -->
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Border Width="22" Height="22" CornerRadius="6"
+                                        Background="{Binding HeroGame.Platform, Converter={StaticResource PlatformBrush}}">
+                                    <TextBlock Text="{Binding HeroGame.Platform, Converter={StaticResource PlatformGlyph}}"
+                                               Foreground="White" FontSize="10" FontWeight="Bold"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <TextBlock Text="{Binding HeroGame.Platform}" Style="{StaticResource HomeText}"
+                                           FontSize="13" Opacity="0.7" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+
+                            <!-- Statisztikák -->
+                            <UniformGrid Columns="4" Margin="0,26,0,0" HorizontalAlignment="Left" MaxWidth="700">
+                                <StackPanel>
+                                    <TextBlock Text="THIS SESSION" Style="{StaticResource HeroStatLabel}"/>
+                                    <TextBlock Text="{Binding HeroSession}" Style="{StaticResource HeroStatValue}"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="TOTAL PLAYTIME" Style="{StaticResource HeroStatLabel}"/>
+                                    <TextBlock Text="{Binding HeroTotal}" Style="{StaticResource HeroStatValue}"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="LAST 7 DAYS" Style="{StaticResource HeroStatLabel}"/>
+                                    <TextBlock Text="{Binding HeroWeek}" Style="{StaticResource HeroStatValue}"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="SESSIONS" Style="{StaticResource HeroStatLabel}"/>
+                                    <TextBlock Text="{Binding HeroSessions}" Style="{StaticResource HeroStatValue}"/>
+                                </StackPanel>
+                            </UniformGrid>
+
+                            <!-- Gombok -->
+                            <StackPanel Orientation="Horizontal" Margin="0,28,0,0">
+                                <Button Content="Close game" Style="{StaticResource AppOutlineButton}"
+                                        Command="{Binding CloseGameCommand}"
+                                        CommandParameter="{Binding HeroGame}"/>
+                                <TextBlock Text="{Binding HeroMoreText}" Style="{StaticResource HomeText}"
+                                           FontSize="12" Opacity="0.6" Margin="16,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ===== ALSÓ RÉSZ: mindig ugyanaz ===== -->
         <ScrollViewer Grid.Row="1"
                       Margin="0,14,0,0"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
                       Focusable="False">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="3*"/>
-                    <ColumnDefinition Width="2*"/>
-                </Grid.ColumnDefinitions>
+            <StackPanel>
 
-                <!-- This week -->
-                <Border Grid.Column="0" Style="{StaticResource HomePanelStyle}" Margin="0,0,7,0" VerticalAlignment="Top">
-                    <StackPanel>
-                        <TextBlock Text="This week" Style="{StaticResource HomePanelTitleStyle}"/>
-
-                        <ItemsControl ItemsSource="{Binding WeekTiles}"
-                                      ItemTemplate="{StaticResource HomeTileTemplate}"
-                                      Margin="0,0,-10,0">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <UniformGrid Rows="1"/>
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                        </ItemsControl>
-
-                        <TextBlock Text="DAILY PLAYTIME" Style="{StaticResource HomeText}"
-                                   FontSize="11" FontWeight="SemiBold" Opacity="0.55" Margin="0,18,0,10"/>
-
-                        <ItemsControl ItemsSource="{Binding Last7Days}" ItemTemplate="{StaticResource HomeColumnTemplate}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <UniformGrid Rows="1"/>
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                        </ItemsControl>
-
-                        <TextBlock Text="Nothing played in the last 7 days. Start a game and your week shows up here."
-                                   FontSize="12" TextWrapping="Wrap" Margin="0,4,0,10">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock" BasedOn="{StaticResource HomeText}">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Setter Property="Opacity" Value="0.6"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasWeekActivity}" Value="False">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
+                <!-- Vékony sáv: forgó kiemelések -->
+                <Border Height="40" CornerRadius="8" Padding="16,0" Margin="0,0,0,12"
+                        Background="{DynamicResource AppBackgroundPrimary}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="{DynamicResource AppFontColorSecondary}" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding InsightLabel}" FontSize="11" FontWeight="Bold"
+                                   Foreground="{DynamicResource AppFontColorSecondary}"
+                                   Margin="10,0,12,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="{Binding InsightText, NotifyOnTargetUpdated=True}"
+                                   Style="{StaticResource HomeText}" FontSize="13"
+                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis">
+                            <TextBlock.Triggers>
+                                <EventTrigger RoutedEvent="Binding.TargetUpdated">
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.5"/>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </EventTrigger>
+                            </TextBlock.Triggers>
                         </TextBlock>
                     </StackPanel>
                 </Border>
 
-                <!-- Most played this week -->
-                <Border Grid.Column="1" Style="{StaticResource HomePanelStyle}" Margin="7,0,0,0" VerticalAlignment="Top">
-                    <StackPanel>
-                        <TextBlock Text="Most played this week" Style="{StaticResource HomePanelTitleStyle}"/>
+                <!-- Picker kártya + Recently added -->
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*"/>
+                        <ColumnDefinition Width="3*"/>
+                    </Grid.ColumnDefinitions>
 
-                        <ItemsControl ItemsSource="{Binding TopThisWeek}" ItemTemplate="{StaticResource HomeRankedTemplate}"/>
+                    <Button Grid.Column="0" Style="{StaticResource PickCardStyle}" Margin="0,0,7,0"
+                            Command="{Binding OpenPickerCommand}">
+                        <StackPanel>
+                            <TextBlock Text="&#xE1EE;" FontFamily="{StaticResource IconsFill}" FontSize="52"
+                                       Foreground="{DynamicResource AppFontColorSecondary}"/>
+                            <TextBlock Text="What should I play?" Style="{StaticResource HomeText}"
+                                       FontSize="22" FontWeight="SemiBold" Margin="0,14,0,0"/>
+                            <TextBlock Text="{Binding PickCardHint}" Style="{StaticResource HomeText}"
+                                       FontSize="13" Opacity="0.7" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                            <Border HorizontalAlignment="Left" CornerRadius="8" Padding="18,8" Margin="0,18,0,0"
+                                    Background="{DynamicResource AppBorderColorPrimary}">
+                                <TextBlock Text="Pick a game" Foreground="White" FontSize="13" FontWeight="SemiBold"/>
+                            </Border>
+                        </StackPanel>
+                    </Button>
 
-                        <TextBlock Text="No games played yet this week."
-                                   FontSize="12" TextWrapping="Wrap" Margin="0,0,0,14">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock" BasedOn="{StaticResource HomeText}">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                    <Setter Property="Opacity" Value="0.6"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding TopThisWeek.Count}" Value="0">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </StackPanel>
-                </Border>
-            </Grid>
+                    <Border Grid.Column="1" Style="{StaticResource HomePanelStyle}" Margin="7,0,0,0">
+                        <StackPanel>
+                            <TextBlock Text="Recently added" Style="{StaticResource HomePanelTitleStyle}"/>
+                            <ItemsControl ItemsSource="{Binding RecentlyAdded}" ItemTemplate="{StaticResource RecentlyAddedTemplate}"/>
+                            <TextBlock Text="No new games yet. Games the scanner finds will show up here."
+                                       FontSize="12" TextWrapping="Wrap" Margin="0,0,0,10">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource HomeText}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Setter Property="Opacity" Value="0.6"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding RecentlyAdded.Count}" Value="0">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- Statisztika csempék -->
+                <ItemsControl ItemsSource="{Binding StatTiles}"
+                              ItemTemplate="{StaticResource HomeTileTemplate}"
+                              Margin="0,0,-10,8">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Rows="1"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </StackPanel>
         </ScrollViewer>
     </Grid>
 </UserControl>

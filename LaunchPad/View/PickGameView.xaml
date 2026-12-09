@@ -1,0 +1,258 @@
+﻿<UserControl x:Class="LaunchPad.View.PickGameView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             mc:Ignorable="d"
+             Foreground="{DynamicResource AppFontColorPrimary}"
+             d:DesignHeight="900" d:DesignWidth="1365">
+	<UserControl.Resources>
+
+		<Style TargetType="TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+		</Style>
+
+		<!-- A kerék közepén lévő SPIN gomb -->
+		<Style x:Key="HubButtonStyle" TargetType="Button">
+			<Setter Property="OverridesDefaultStyle" Value="True"/>
+			<Setter Property="Cursor" Value="Hand"/>
+			<Setter Property="Focusable" Value="False"/>
+			<Setter Property="Template">
+				<Setter.Value>
+					<ControlTemplate TargetType="Button">
+						<Grid>
+							<Ellipse Fill="{DynamicResource AppBackgroundSecondary}"
+									 Stroke="{DynamicResource AppFontColorSecondary}"
+									 StrokeThickness="4"/>
+							<Ellipse x:Name="Face" Margin="8" Fill="{DynamicResource AppBorderColorPrimary}"/>
+							<TextBlock Text="SPIN" Foreground="White" FontSize="16" FontWeight="Bold"
+									   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+						</Grid>
+						<ControlTemplate.Triggers>
+							<Trigger Property="IsMouseOver" Value="True">
+								<Setter TargetName="Face" Property="Fill" Value="{DynamicResource AppFontColorSecondary}"/>
+							</Trigger>
+							<Trigger Property="IsEnabled" Value="False">
+								<Setter Property="Opacity" Value="0.6"/>
+							</Trigger>
+						</ControlTemplate.Triggers>
+					</ControlTemplate>
+				</Setter.Value>
+			</Setter>
+		</Style>
+
+		<!-- Kerek gomb a swipe kártya alatt -->
+		<Style x:Key="RoundActionStyle" TargetType="Button">
+			<Setter Property="OverridesDefaultStyle" Value="True"/>
+			<Setter Property="Width" Value="64"/>
+			<Setter Property="Height" Value="64"/>
+			<Setter Property="Cursor" Value="Hand"/>
+			<Setter Property="Focusable" Value="False"/>
+			<Setter Property="Margin" Value="12,0"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource AppFontColorSecondary}"/>
+			<Setter Property="Template">
+				<Setter.Value>
+					<ControlTemplate TargetType="Button">
+						<Grid>
+							<Ellipse x:Name="Face"
+									 Fill="{DynamicResource AppBackgroundPrimary}"
+									 Stroke="{TemplateBinding BorderBrush}"
+									 StrokeThickness="2"/>
+							<ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+						</Grid>
+						<ControlTemplate.Triggers>
+							<Trigger Property="IsMouseOver" Value="True">
+								<Setter TargetName="Face" Property="Fill" Value="{DynamicResource AppSelectedMenuItemBackground}"/>
+							</Trigger>
+							<Trigger Property="IsPressed" Value="True">
+								<Setter Property="Opacity" Value="0.7"/>
+							</Trigger>
+							<Trigger Property="IsEnabled" Value="False">
+								<Setter Property="Opacity" Value="0.35"/>
+							</Trigger>
+						</ControlTemplate.Triggers>
+					</ControlTemplate>
+				</Setter.Value>
+			</Setter>
+		</Style>
+	</UserControl.Resources>
+
+	<Grid Margin="20,20,20,12">
+		<Grid.RowDefinitions>
+			<RowDefinition Height="Auto"/>
+			<RowDefinition Height="Auto"/>
+			<RowDefinition Height="*"/>
+		</Grid.RowDefinitions>
+
+		<!-- ============ FEJLÉC ============ -->
+		<StackPanel Grid.Row="0">
+			<TextBlock Text="What to play?" FontSize="30" FontWeight="SemiBold"/>
+			<TextBlock x:Name="PoolCountText" FontSize="14" Opacity="0.85" Margin="2,0,0,0"/>
+		</StackPanel>
+
+		<!-- ============ MÓD + KÉSZLET ============ -->
+		<Grid Grid.Row="1" Margin="0,16,0,10">
+			<Grid.ColumnDefinitions>
+				<ColumnDefinition Width="Auto"/>
+				<ColumnDefinition Width="*"/>
+			</Grid.ColumnDefinitions>
+
+			<WrapPanel Grid.Column="0">
+				<RadioButton x:Name="ModeWheel" GroupName="PickMode" Style="{StaticResource AppChipRadio}" Content="Wheel" IsChecked="True" Checked="Mode_Checked"/>
+				<RadioButton x:Name="ModeSwipe" GroupName="PickMode" Style="{StaticResource AppChipRadio}" Content="Swipe" Checked="Mode_Checked"/>
+				<RadioButton x:Name="ModeDice" GroupName="PickMode" Style="{StaticResource AppChipRadio}" Content="Dice" Checked="Mode_Checked"/>
+			</WrapPanel>
+
+			<WrapPanel Grid.Column="1" HorizontalAlignment="Right">
+				<RadioButton x:Name="PoolAll" GroupName="PickPool" Style="{StaticResource AppChipRadio}" Content="All games" IsChecked="True" Checked="Pool_Checked"/>
+				<RadioButton x:Name="PoolFav" GroupName="PickPool" Style="{StaticResource AppChipRadio}" Content="Favourites" Checked="Pool_Checked"/>
+				<RadioButton x:Name="PoolNever" GroupName="PickPool" Style="{StaticResource AppChipRadio}" Content="Never played" Checked="Pool_Checked"/>
+				<RadioButton x:Name="PoolLately" GroupName="PickPool" Style="{StaticResource AppChipRadio}" Content="Not played lately" Checked="Pool_Checked" Margin="0,0,0,6"/>
+			</WrapPanel>
+		</Grid>
+
+		<!-- ============ SZÍNPAD ============ -->
+		<Grid Grid.Row="2">
+
+			<TextBlock x:Name="EmptyHint"
+					   Text="Not enough games here. Try another filter."
+					   FontSize="14" Opacity="0.6"
+					   HorizontalAlignment="Center" VerticalAlignment="Center"
+					   Visibility="Collapsed"/>
+
+			<!-- ===== KERÉK + KOCKA (közös eredmény-kártya) ===== -->
+			<Grid x:Name="WheelDiceHost">
+				<Grid.ColumnDefinitions>
+					<ColumnDefinition x:Name="LeftCol" Width="3*"/>
+					<ColumnDefinition x:Name="RightCol" Width="2*"/>
+				</Grid.ColumnDefinitions>
+
+				<Viewbox x:Name="WheelBox" Grid.Column="0" Stretch="Uniform" StretchDirection="DownOnly" MaxHeight="620" Margin="0,0,16,0">
+					<Grid Width="470" Height="540">
+						<Canvas x:Name="WheelCanvas" Width="440" Height="440"
+								HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,50,0,0"
+								RenderTransformOrigin="0.5,0.5">
+							<Canvas.RenderTransform>
+								<RotateTransform x:Name="WheelRotate" Angle="0"/>
+							</Canvas.RenderTransform>
+						</Canvas>
+
+						<!-- Mutató (fent, lefelé néz) -->
+						<Path Data="M 0,0 L 34,0 L 17,40 Z"
+							  Fill="{DynamicResource AppFontColorSecondary}"
+							  Stroke="{DynamicResource AppBackgroundSecondary}" StrokeThickness="3" StrokeLineJoin="Round"
+							  HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,22,0,0"
+							  IsHitTestVisible="False">
+							<Path.Effect>
+								<DropShadowEffect BlurRadius="8" ShadowDepth="2" Opacity="0.5" Color="Black"/>
+							</Path.Effect>
+						</Path>
+
+						<Button x:Name="SpinButton" Style="{StaticResource HubButtonStyle}"
+								Width="96" Height="96"
+								HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,222,0,0"
+								Click="Spin_Click"/>
+
+						<Button x:Name="ShuffleWheelButton" Content="Shuffle games"
+								Style="{StaticResource AppGhostButton}"
+								HorizontalAlignment="Center" VerticalAlignment="Bottom"
+								Click="ShuffleWheel_Click"/>
+					</Grid>
+				</Viewbox>
+
+				<!-- Eredmény-kártya -->
+				<Border x:Name="ResultCard" Grid.Column="1"
+						HorizontalAlignment="Center" VerticalAlignment="Center"
+						Width="360" Padding="26,24"
+						CornerRadius="14"
+						Background="{DynamicResource AppBackgroundPrimary}"
+						BorderBrush="{DynamicResource AppBorderColorSecondary}" BorderThickness="1">
+					<StackPanel>
+						<TextBlock x:Name="ResultKicker" Text="YOUR PICK" FontSize="11" FontWeight="SemiBold"
+								   Foreground="{DynamicResource AppFontColorSecondary}"
+								   HorizontalAlignment="Center"/>
+
+						<Border Width="170" Height="170" CornerRadius="16" Padding="16" Margin="0,14,0,0"
+								Background="{DynamicResource AppBackgroundSecondary}">
+							<Grid>
+								<Image x:Name="ResultIcon" Stretch="Uniform"
+									   RenderOptions.BitmapScalingMode="HighQuality"/>
+								<TextBlock x:Name="ResultPlaceholder" Text="&#xE1EE;"
+										   FontFamily="{StaticResource IconsFill}" FontSize="72" Opacity="0.35"
+										   Foreground="{DynamicResource AppFontColorSecondary}"
+										   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+							</Grid>
+						</Border>
+
+						<TextBlock x:Name="ResultName" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap"
+								   TextAlignment="Center" Margin="0,18,0,0"/>
+						<TextBlock x:Name="ResultInfo" FontSize="12" Opacity="0.65" TextWrapping="Wrap"
+								   TextAlignment="Center" Margin="0,6,0,0"/>
+
+						<Button x:Name="RollButton" Content="Roll the dice" Style="{StaticResource AppPrimaryButton}"
+								Height="40" Margin="0,20,0,0" Click="Roll_Click"/>
+
+						<StackPanel x:Name="ResultActions" Margin="0,20,0,0" Visibility="Collapsed">
+							<Button Content="Play" Style="{StaticResource AppPrimaryButton}" Height="40" Click="Play_Click"/>
+							<Grid Margin="0,8,0,0">
+								<Grid.ColumnDefinitions>
+									<ColumnDefinition Width="*"/>
+									<ColumnDefinition Width="8"/>
+									<ColumnDefinition Width="*"/>
+								</Grid.ColumnDefinitions>
+								<Button x:Name="FavButton" Style="{StaticResource AppGhostButton}" Padding="8,0" Click="Fav_Click"/>
+								<Button x:Name="AgainButton" Grid.Column="2" Style="{StaticResource AppGhostButton}" Padding="8,0" Click="Again_Click"/>
+							</Grid>
+						</StackPanel>
+					</StackPanel>
+				</Border>
+			</Grid>
+
+			<!-- ===== SWIPE ===== -->
+			<Grid x:Name="SwipeHost" Visibility="Collapsed">
+				<Grid.RowDefinitions>
+					<RowDefinition Height="*"/>
+					<RowDefinition Height="Auto"/>
+					<RowDefinition Height="Auto"/>
+				</Grid.RowDefinitions>
+
+				<Viewbox Grid.Row="0" Stretch="Uniform" StretchDirection="DownOnly" MaxHeight="560" Margin="0,0,0,10">
+					<Grid x:Name="CardArea" Width="420" Height="540" Background="Transparent"
+						  MouseLeftButtonDown="CardArea_MouseDown"
+						  MouseMove="CardArea_MouseMove"
+						  MouseLeftButtonUp="CardArea_MouseUp">
+						<Grid x:Name="NextCardHost" Margin="20,24,20,0"/>
+						<Grid x:Name="TopCardHost" Margin="20,0,20,0"/>
+					</Grid>
+				</Viewbox>
+
+				<StackPanel x:Name="SwipeButtons" Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,0">
+					<Button Style="{StaticResource RoundActionStyle}" BorderBrush="#E5484D" ToolTip="Skip" Click="Skip_Click">
+						<TextBlock Text="&#xE4F6;" FontFamily="{StaticResource IconsFill}" FontSize="26" Foreground="#E5484D"/>
+					</Button>
+					<Button Style="{StaticResource RoundActionStyle}" ToolTip="Add to favourites" Click="SwipeFav_Click">
+						<TextBlock Text="&#xE46A;" FontFamily="{StaticResource IconsFill}" FontSize="26"
+								   Foreground="{DynamicResource AppFontColorSecondary}"/>
+					</Button>
+					<Button Style="{StaticResource RoundActionStyle}" BorderBrush="LimeGreen" ToolTip="Play it" Click="SwipePlay_Click">
+						<TextBlock Text="&#xE3D0;" FontFamily="{StaticResource IconsFill}" FontSize="26" Foreground="LimeGreen"/>
+					</Button>
+				</StackPanel>
+
+				<TextBlock x:Name="SwipeStatus" Grid.Row="2" FontSize="12" Opacity="0.65"
+						   HorizontalAlignment="Center" Margin="0,10,0,4"
+						   Text="Drag the card: right to play, left to skip, up to add to favourites."/>
+
+				<!-- Elfogyott a pakli -->
+				<StackPanel x:Name="SwipeDone" Grid.RowSpan="3" Visibility="Collapsed"
+							HorizontalAlignment="Center" VerticalAlignment="Center">
+					<TextBlock Text="That's everyone!" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+					<TextBlock Text="You went through the whole stack." FontSize="13" Opacity="0.65"
+							   HorizontalAlignment="Center" Margin="0,6,0,16"/>
+					<Button Content="Shuffle again" Style="{StaticResource AppPrimaryButton}" HorizontalAlignment="Center"
+							Click="ShuffleDeck_Click"/>
+				</StackPanel>
+			</Grid>
+		</Grid>
+	</Grid>
+</UserControl>

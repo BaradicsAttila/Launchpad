@@ -88,11 +88,47 @@ namespace LaunchPad.Services
 			};
 			_availabilityTimer.Tick += async (_, _) => await RunAvailabilityCheckAsync();
 			_availabilityTimer.Start();
+
+			BackfillAddedDates();
 		}
 
 		// -------------------------------------------------------------------
 		// SZÁLKEZELÉS SEGÉDEK
 		// -------------------------------------------------------------------
+
+		/// <summary>A hozzáadás dátuma a régi bejegyzésekhez: az exe létrehozásának ideje (nagyjából a telepítés ideje).</summary>
+		private void BackfillAddedDates()
+		{
+			bool changed = false;
+
+			foreach (var game in Games)
+			{
+				if (game.AddedAtUtc.HasValue) continue;
+
+				var created = ReadExeCreatedUtc(game.Source);
+				if (created == null) continue;
+
+				game.AddedAtUtc = created;
+				changed = true;
+			}
+
+			if (changed) RequestSave();
+		}
+
+		private static DateTime? ReadExeCreatedUtc(string? path)
+		{
+			try
+			{
+				if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+
+				var created = File.GetCreationTimeUtc(path);
+				return created > DateTime.UtcNow ? DateTime.UtcNow : created;
+			}
+			catch
+			{
+				return null;
+			}
+		}
 
 		private void OnUi(Action action)
 		{
@@ -137,6 +173,9 @@ namespace LaunchPad.Services
 		public void MergeWithScanResults(List<GameScanResult> scanResults)
 		{
 			var excludedPaths = _settingsService.Current.ExcludedGamePaths;
+
+			// A legelső szkennelésnél az exe létrehozásának ideje számít "hozzáadásnak", különben minden játék ugyanaz a pillanat lenne.
+			bool initialImport = Games.Count == 0;
 
 			foreach (var result in scanResults)
 			{
@@ -185,6 +224,9 @@ namespace LaunchPad.Services
 						sessions: null);
 
 					game.InstallRoot = result.InstallRoot;
+					game.AddedAtUtc = initialImport
+						? ReadExeCreatedUtc(result.ExePath) ?? DateTime.UtcNow
+						: DateTime.UtcNow;
 					Games.Add(game);
 				}
 			}

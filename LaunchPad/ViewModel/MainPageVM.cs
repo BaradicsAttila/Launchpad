@@ -1,4 +1,5 @@
 ﻿
+
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -25,6 +26,8 @@ namespace LaunchPad.ViewModel
 		private bool _isStatisticsSelected;
 		[ObservableProperty]
 		private bool _isMacrosSelected;
+		[ObservableProperty]
+		private bool _isPickSelected;
 		[ObservableProperty]
 		private bool _isSettingsSelected;
 
@@ -79,6 +82,13 @@ namespace LaunchPad.ViewModel
 				CurrentPage = new Statistics();
 			}
 		}
+		partial void OnIsPickSelectedChanged(bool value)
+		{
+			if (value)
+			{
+				CurrentPage = new PickGameView();
+			}
+		}
 		partial void OnIsMacrosSelectedChanged(bool value)
 		{
 			if (value)
@@ -95,4 +105,3 @@ namespace LaunchPad.ViewModel
 		}
 	}
 }
-

@@ -46,6 +46,9 @@ namespace LaunchPad.Model
 		[ObservableProperty]
 		private List<string> gameModeIds = new();
 
+		/// <summary>Mikor került a könyvtárba (a "Recently added" ez alapján rendez). A régi játékoknál az exe létrehozásának ideje.</summary>
+		public DateTime? AddedAtUtc { get; set; }
+
 		/// <summary>
 		/// A játék telepítési mappája. A GameProcessMonitor ez alapján ismeri fel a futását:
 		/// bármelyik, ez alatt futó (nem telepítő/segéd) processz = a játék fut.

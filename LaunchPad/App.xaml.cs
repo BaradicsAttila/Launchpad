@@ -279,6 +279,14 @@ namespace LaunchPad
 				vm.IsLibrarySelected = true;
 		}
 
+		public void OpenPicker()
+		{
+			ShowMainWindow();
+
+			if (_mainWindow?.DataContext is MainPageVM vm)
+				vm.IsPickSelected = true;
+		}
+
 		public void ExitApplication()
 		{
 			IsExiting = true;
