@@ -1,4 +1,5 @@
 ﻿
+
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -41,6 +42,14 @@ namespace LaunchPad.Services
 		// (pl. Steam újraindítja az exe-t), hogy ne legyen két külön session.
 		private static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(12);
 
+		// Már egy ideje futó sessionnél a "nincs meg a játék" nem launcher-átadás, hanem tényleges kilépés,
+		// ezért ott elég egyetlen kimaradt kör. A hosszú türelmi idő csak a játék indulásakor kell.
+		private static readonly TimeSpan YoungSessionWindow = TimeSpan.FromMinutes(2);
+		private static readonly TimeSpan QuickStopGrace = TimeSpan.FromSeconds(1);
+
+		// Amíg fut játék, sűrűbben nézzük a processzeket, hogy a leállás gyorsan látsszon.
+		private static readonly TimeSpan ActivePollInterval = TimeSpan.FromSeconds(1.5);
+
 		// Két kör között ennyinél több idő telt el = a gép aludt / hibernált (a poll 4 mp).
 		private static readonly TimeSpan SleepGapThreshold = TimeSpan.FromSeconds(25);
 
@@ -74,6 +83,7 @@ namespace LaunchPad.Services
 		private Task? _loop;
 		private long _fastUntilTicks;
 		private volatile bool _stopped;
+		private volatile bool _anyActive;
 
 		public GameProcessMonitor(GameService gameService)
 		{
@@ -261,7 +271,7 @@ namespace LaunchPad.Services
 					Debug.WriteLine($"[GameProcessMonitor] Tick hiba: {ex.Message}");
 				}
 
-				var delay = IsFastPollActive() ? FastPollInterval : PollInterval;
+				var delay = IsFastPollActive() ? FastPollInterval : _anyActive ? ActivePollInterval : PollInterval;
 
 				try
 				{
@@ -399,6 +409,7 @@ namespace LaunchPad.Services
 			}
 
 			_lastTickUtc = nowUtc;
+			_anyActive = _gameService.Games.Any(g => g.ActiveSession != null);
 
 			// Indulás / leállás: azonnal mentünk. Futás közben: legfeljebb SaveInterval-onként.
 			if (structural || (flushed && nowUtc - _lastSaveUtc >= SaveInterval))
@@ -456,10 +467,15 @@ namespace LaunchPad.Services
 			}
 
 			// 5) Nem fut. Az EndedAt az utolsó látott futás ideje, ezért a türelmi idő nem számít bele.
-			if (active != null && (isFinal || now - active.EndedAt >= StopGrace))
+			if (active != null)
 			{
-				CloseSession(game, active.EndedAt);
-				return Change.Structural;
+				var grace = now - active.StartedAt < YoungSessionWindow ? StopGrace : QuickStopGrace;
+
+				if (isFinal || now - active.EndedAt >= grace)
+				{
+					CloseSession(game, active.EndedAt);
+					return Change.Structural;
+				}
 			}
 
 			return Change.None;
@@ -492,3 +508,4 @@ namespace LaunchPad.Services
 		}
 	}
 }
+

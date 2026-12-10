@@ -1,5 +1,6 @@
 ﻿
 
+
 using LaunchPad.Helpers;
 using LaunchPad.Model;
 using System;
@@ -167,6 +168,85 @@ namespace LaunchPad.Services
 				MergeWithScanResults(results);
 				Save();
 			});
+		}
+
+		/// <summary>
+		/// Csak a megadott custom-mappa elemeket szkenneli és olvasztja be. Visszaadja, hány játékot talált
+		/// (0 = még nincs használható exe, érdemes később újra próbálni).
+		/// </summary>
+		public async Task<int> ScanEntriesAndMergeAsync(IEnumerable<CustomEntry> entries, IProgress<string>? progress = null)
+		{
+			var results = await _scanner.ScanEntriesAsync(entries, progress).ConfigureAwait(false);
+
+			await _dispatcher.InvokeAsync(() =>
+			{
+				MergeWithScanResults(results);
+				Save();
+			});
+
+			return results.Count;
+		}
+
+		/// <summary>
+		/// A custom mappák azon első szintű elemei (almappa / exe), amikhez még egyetlen játék sincs a könyvtárban.
+		/// Csak a UI szálról hívható (a Games gyűjteményt olvassa).
+		/// </summary>
+		public List<CustomEntry> FindUnknownCustomEntries(IEnumerable<string> customFolders)
+		{
+			var result = new List<CustomEntry>();
+
+			var sources = Games
+				.Select(g => PathHelper.NormalizeFile(g.Source))
+				.Where(s => s != null)
+				.Select(s => s!)
+				.ToList();
+
+			foreach (var root in customFolders)
+			{
+				if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
+
+				IEnumerable<string> entries;
+				try { entries = Directory.EnumerateFileSystemEntries(root).ToList(); }
+				catch (Exception ex)
+				{
+					Debug.WriteLine($"[GameService] A mappa nem listázható ({root}): {ex.Message}");
+					continue;
+				}
+
+				foreach (var entry in entries)
+				{
+					try
+					{
+						var attributes = File.GetAttributes(entry);
+						if ((attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
+
+						bool isDirectory = (attributes & FileAttributes.Directory) != 0;
+						if (!isDirectory && !entry.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+
+						if (IsEntryKnown(entry, isDirectory, sources)) continue;
+
+						result.Add(new CustomEntry(root, entry));
+					}
+					catch (Exception ex)
+					{
+						Debug.WriteLine($"[GameService] Elem kihagyva ({entry}): {ex.Message}");
+					}
+				}
+			}
+
+			return result;
+		}
+
+		private static bool IsEntryKnown(string entry, bool isDirectory, List<string> sources)
+		{
+			if (!isDirectory)
+			{
+				var file = PathHelper.NormalizeFile(entry);
+				return file != null && sources.Any(s => string.Equals(s, file, StringComparison.OrdinalIgnoreCase));
+			}
+
+			var dir = PathHelper.NormalizeDirectory(entry);
+			return dir != null && sources.Any(s => s.StartsWith(dir, StringComparison.OrdinalIgnoreCase));
 		}
 
 		/// <summary>Csak a UI szálról hívható.</summary>
@@ -574,3 +654,4 @@ namespace LaunchPad.Services
 		}
 	}
 }
+

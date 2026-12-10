@@ -1,4 +1,5 @@
-﻿using System.Windows.Media;
+﻿
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using LaunchPad.Model;
 
@@ -44,6 +45,15 @@ namespace LaunchPad.ViewModel
 			set { if (value) Set(LaunchBehavior.Off); }
 		}
 
+		/// <summary>Újraolvastatja a chipeket (pl. miután a "Set gaming modes" ablak átállította a játékot).</summary>
+		public void Refresh()
+		{
+			OnPropertyChanged(nameof(IsDefault));
+			OnPropertyChanged(nameof(IsAuto));
+			OnPropertyChanged(nameof(IsAsk));
+			OnPropertyChanged(nameof(IsOff));
+		}
+
 		private void Set(LaunchBehavior? behavior)
 		{
 			if (Game.LaunchBehaviorOverride == behavior) return;
@@ -57,3 +67,4 @@ namespace LaunchPad.ViewModel
 		}
 	}
 }
+

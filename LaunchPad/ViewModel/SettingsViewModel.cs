@@ -1,4 +1,5 @@
 ﻿
+
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -80,17 +81,6 @@ namespace LaunchPad.ViewModel
 
 		public bool HasNoCustomApps => CustomApps.Count == 0;
 
-		private readonly ObservableCollection<GameBehaviorRow> _gameRows = new();
-		private bool _rowsRebuildQueued;
-
-		/// <summary>A "Per-game behavior" lista: szűrt + név szerint rendezett nézet.</summary>
-		public System.Windows.Data.ListCollectionView GameRows { get; private set; } = null!;
-
-		[ObservableProperty]
-		private string gameFilter = string.Empty;
-
-		partial void OnGameFilterChanged(string value) => GameRows?.Refresh();
-
 		public bool GameModeAuto { get => S.GameModeBehavior == LaunchBehavior.Auto; set { if (value) SetGameMode(LaunchBehavior.Auto); } }
 		public bool GameModeAsk { get => S.GameModeBehavior == LaunchBehavior.Ask; set { if (value) SetGameMode(LaunchBehavior.Ask); } }
 		public bool GameModeOff { get => S.GameModeBehavior == LaunchBehavior.Off; set { if (value) SetGameMode(LaunchBehavior.Off); } }
@@ -112,45 +102,15 @@ namespace LaunchPad.ViewModel
 			foreach (var app in S.CustomGameModeApps)
 				CustomApps.Add(app);
 			CustomApps.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasNoCustomApps));
-
-			GameRows = new System.Windows.Data.ListCollectionView(_gameRows);
-			GameRows.SortDescriptions.Add(new System.ComponentModel.SortDescription(
-				nameof(GameBehaviorRow.Name), System.ComponentModel.ListSortDirection.Ascending));
-			GameRows.Filter = item => item is GameBehaviorRow row && MatchesGameFilter(row);
-
-			RebuildGameRows();
-
-			// Gyenge (weak) feliratkozás: a VM-et nem tartja életben a singleton játéklista.
-			System.Collections.Specialized.CollectionChangedEventManager.AddHandler(_gameService.Games, OnGamesChanged);
 		}
 
-		private void OnGamesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+		[RelayCommand]
+		private void OpenPerGameBehavior()
 		{
-			if (_rowsRebuildQueued) return;
-			_rowsRebuildQueued = true;
-
-			Application.Current.Dispatcher.BeginInvoke(new Action(() =>
-			{
-				_rowsRebuildQueued = false;
-				RebuildGameRows();
-			}));
-		}
-
-		private void RebuildGameRows()
-		{
-			_gameRows.Clear();
-			foreach (var game in _gameService.Games.Where(g => !g.IsExcluded))
-				_gameRows.Add(new GameBehaviorRow(game));
-		}
-
-		private bool MatchesGameFilter(GameBehaviorRow row)
-		{
-			var text = GameFilter.Trim();
-			if (text.Length == 0) return true;
-
-			return System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(
-				row.Name ?? string.Empty, text,
-				System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
+			var window = new PerGameBehaviorWindow();
+			if (Application.Current.MainWindow is { IsVisible: true } owner)
+				window.Owner = owner;
+			window.ShowDialog();
 		}
 
 		[RelayCommand]
@@ -528,3 +488,4 @@ namespace LaunchPad.ViewModel
 				MessageBoxButton.OK, MessageBoxImage.Warning);
 	}
 }
+

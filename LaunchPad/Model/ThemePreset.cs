@@ -82,20 +82,24 @@ namespace LaunchPad.Model
 			new(DefaultName, "#CCCCCC", "#8A6BE2", "#5A3BB2", "#222222",
 				"#111119", "#15151C", "#1F1F1F", "#1A1A1A", "#444444", "#408A2BE2"),
 
-			new("Midnight", "#D0D7E2", "#5B9BFF", "#2F5FC4", "#1E2430",
-				"#0D1117", "#11161D", "#161B22", "#12161C", "#2D333B", "#405B9BFF"),
+			// Emerald: élénk zöld akcentus szinte fekete alapon
+			new("Emerald", "#D4D8D5", "#1ED760", "#148A3F", "#282828",
+				"#0A0A0A", "#101010", "#181818", "#121212", "#2F2F2F", "#401ED760"),
 
-			new("Emerald", "#CFD8D3", "#3DDC97", "#1F9D68", "#1F2623",
-				"#0E1311", "#121816", "#1A201D", "#151A18", "#38413D", "#403DDC97"),
+			// Headspace Warmth: napsárga akcentus, narancs gombok, meleg barna alapok
+			new("Headspace Warmth", "#E6DCCF", "#FBD84A", "#E06A1B", "#2E251D",
+				"#120E0B", "#17120E", "#241D16", "#1A1511", "#4A3C30", "#40FBD84A"),
 
-			new("Crimson", "#D6CFCF", "#FF5C6C", "#B8263A", "#2A1F21",
-				"#130E0F", "#181112", "#211A1B", "#1B1415", "#453A3C", "#40FF5C6C"),
+			// Asana Peach: barackos korall akcentus, semleges szenes alapok
+			new("Asana Peach", "#DCD8D6", "#FF9F8A", "#E0604F", "#333437",
+				"#151617", "#1A1B1D", "#28292C", "#1E1F21", "#45464A", "#40FF9F8A"),
 
 			new("Amber", "#D8D2C8", "#FFB454", "#C27A1A", "#2A2418",
 				"#14110C", "#191510", "#211D16", "#1B1812", "#443D30", "#40FFB454"),
 
-			new("Ocean", "#CFDADA", "#2DD4D4", "#178F8F", "#1C2626",
-				"#0B1213", "#0F1819", "#162022", "#121A1B", "#334244", "#402DD4D4"),
+			// Duolingo Amber: narancs-borostyán akcentus a Duolingo sötét módjának kékes-szürke alapjain
+			new("Duolingo Amber", "#DDE3E6", "#FF9600", "#D97D00", "#37464F",
+				"#0F181C", "#131F24", "#202F36", "#18262C", "#3C4C55", "#40FF9600"),
 
 			new("Rose", "#DCD0D6", "#F472B6", "#BE3A84", "#2A1E25",
 				"#140E12", "#191217", "#22191F", "#1C1419", "#473A42", "#40F472B6"),

@@ -1,6 +1,7 @@
 ﻿
 
 
+
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
@@ -15,6 +16,9 @@ public class GameScanResult
     public string Source { get; set; } = string.Empty;
     public string? InstallRoot { get; set; }
 }
+
+/// <summary>Egy custom mappa első szintű eleme (almappa vagy exe). A watcher és az induláskori ellenőrzés használja.</summary>
+public sealed record CustomEntry(string Root, string FullPath);
 
 public class GameScanner
 {
@@ -271,6 +275,64 @@ public class GameScanner
             }
 
             Debug.WriteLine($"[ScanFoldersAsync] Osszesen talalt exe: {results.Count}");
+            return results;
+        });
+    }
+
+    /// <summary>
+    /// Egy custom mappa megadott első szintű elemeit szkenneli (nem az egész mappát).
+    /// Almappa = egy játék (a legvalószínűbb exe-vel), önálló exe = külön játék.
+    /// </summary>
+    public async Task<List<GameScanResult>> ScanEntriesAsync(
+        IEnumerable<CustomEntry> entries,
+        IProgress<string>? progress = null)
+    {
+        var list = entries.ToList();
+
+        return await Task.Run(() =>
+        {
+            var results = new List<GameScanResult>();
+
+            foreach (var entry in list)
+            {
+                try
+                {
+                    progress?.Report($"Scanning {Path.GetFileName(entry.FullPath)}...");
+
+                    if (File.Exists(entry.FullPath))
+                    {
+                        if (!entry.FullPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (IsLikelyNonGameExecutable(entry.FullPath)) continue;
+
+                        results.Add(new GameScanResult
+                        {
+                            ExePath = entry.FullPath,
+                            GameName = Path.GetFileNameWithoutExtension(entry.FullPath),
+                            Source = "Scan"
+                        });
+                        continue;
+                    }
+
+                    if (!Directory.Exists(entry.FullPath)) continue;
+                    if (ShouldExclude(entry.FullPath, entry.Root)) continue;
+
+                    var best = FindBestGameExecutable(entry.FullPath, entry.Root);
+                    if (best == null) continue;
+
+                    results.Add(new GameScanResult
+                    {
+                        ExePath = best.FullName,
+                        GameName = Path.GetFileName(Path.TrimEndingDirectorySeparator(entry.FullPath)),
+                        Source = "Scan",
+                        InstallRoot = entry.FullPath
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[ScanEntriesAsync] HIBA a(z) {entry.FullPath} szkennelésekor: {ex.Message}");
+                }
+            }
+
             return results;
         });
     }
@@ -1264,3 +1326,4 @@ public class GameScanner
         }
     }
 }
+

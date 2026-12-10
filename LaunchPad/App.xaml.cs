@@ -1,5 +1,6 @@
 ﻿
 
+
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -186,23 +187,8 @@ namespace LaunchPad
 						await gameService.DeepScanAndMergeAsync(folders, ShowProgress());
 					}
 				}
-				else if (settingsService.Current.CustomGameFolders.Count > 0)
-				{
-					// Nem elso inditas: a mar megadott custom foldereket NEM
-					// scanneljuk ujra automatikusan - csak ha valtozast jeleznek.
-					var changedFolders = gameService.GetChangedCustomFolders(
-						settingsService.Current.CustomGameFolders,
-						settingsService.Current.CustomFolderLastScanUtc);
-
-					if (changedFolders.Count > 0)
-					{
-						await gameService.DeepScanAndMergeAsync(changedFolders, ShowProgress());
-
-						foreach (var folder in changedFolders)
-							settingsService.Current.CustomFolderLastScanUtc[folder] = DateTime.UtcNow;
-						settingsService.Save();
-					}
-				}
+				// (az "else if" ág törölve: a GameInstallWatcher indításkor maga átnézi a custom mappákat,
+				//  és a háttérben veszi fel az újakat)
 			}
 			finally
 			{
@@ -453,3 +439,4 @@ namespace LaunchPad
 		}
 	}
 }
+

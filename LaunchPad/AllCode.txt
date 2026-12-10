@@ -23,6 +23,7 @@
 
 
 
+
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -209,23 +210,8 @@ namespace LaunchPad
 						await gameService.DeepScanAndMergeAsync(folders, ShowProgress());
 					}
 				}
-				else if (settingsService.Current.CustomGameFolders.Count > 0)
-				{
-					// Nem elso inditas: a mar megadott custom foldereket NEM
-					// scanneljuk ujra automatikusan - csak ha valtozast jeleznek.
-					var changedFolders = gameService.GetChangedCustomFolders(
-						settingsService.Current.CustomGameFolders,
-						settingsService.Current.CustomFolderLastScanUtc);
-
-					if (changedFolders.Count > 0)
-					{
-						await gameService.DeepScanAndMergeAsync(changedFolders, ShowProgress());
-
-						foreach (var folder in changedFolders)
-							settingsService.Current.CustomFolderLastScanUtc[folder] = DateTime.UtcNow;
-						settingsService.Save();
-					}
-				}
+				// (az "else if" ág törölve: a GameInstallWatcher indításkor maga átnézi a custom mappákat,
+				//  és a háttérben veszi fel az újakat)
 			}
 			finally
 			{
@@ -476,6 +462,7 @@ namespace LaunchPad
 		}
 	}
 }
+
 
 
 ===== AssemblyInfo.cs =====
@@ -1991,20 +1978,24 @@ namespace LaunchPad.Model
 			new(DefaultName, "#CCCCCC", "#8A6BE2", "#5A3BB2", "#222222",
 				"#111119", "#15151C", "#1F1F1F", "#1A1A1A", "#444444", "#408A2BE2"),
 
-			new("Midnight", "#D0D7E2", "#5B9BFF", "#2F5FC4", "#1E2430",
-				"#0D1117", "#11161D", "#161B22", "#12161C", "#2D333B", "#405B9BFF"),
+			// Emerald: élénk zöld akcentus szinte fekete alapon
+			new("Emerald", "#D4D8D5", "#1ED760", "#148A3F", "#282828",
+				"#0A0A0A", "#101010", "#181818", "#121212", "#2F2F2F", "#401ED760"),
 
-			new("Emerald", "#CFD8D3", "#3DDC97", "#1F9D68", "#1F2623",
-				"#0E1311", "#121816", "#1A201D", "#151A18", "#38413D", "#403DDC97"),
+			// Headspace Warmth: napsárga akcentus, narancs gombok, meleg barna alapok
+			new("Headspace Warmth", "#E6DCCF", "#FBD84A", "#E06A1B", "#2E251D",
+				"#120E0B", "#17120E", "#241D16", "#1A1511", "#4A3C30", "#40FBD84A"),
 
-			new("Crimson", "#D6CFCF", "#FF5C6C", "#B8263A", "#2A1F21",
-				"#130E0F", "#181112", "#211A1B", "#1B1415", "#453A3C", "#40FF5C6C"),
+			// Asana Peach: barackos korall akcentus, semleges szenes alapok
+			new("Asana Peach", "#DCD8D6", "#FF9F8A", "#E0604F", "#333437",
+				"#151617", "#1A1B1D", "#28292C", "#1E1F21", "#45464A", "#40FF9F8A"),
 
 			new("Amber", "#D8D2C8", "#FFB454", "#C27A1A", "#2A2418",
 				"#14110C", "#191510", "#211D16", "#1B1812", "#443D30", "#40FFB454"),
 
-			new("Ocean", "#CFDADA", "#2DD4D4", "#178F8F", "#1C2626",
-				"#0B1213", "#0F1819", "#162022", "#121A1B", "#334244", "#402DD4D4"),
+			// Duolingo Amber: narancs-borostyán akcentus a Duolingo sötét módjának kékes-szürke alapjain
+			new("Duolingo Amber", "#DDE3E6", "#FF9600", "#D97D00", "#37464F",
+				"#0F181C", "#131F24", "#202F36", "#18262C", "#3C4C55", "#40FF9600"),
 
 			new("Rose", "#DCD0D6", "#F472B6", "#BE3A84", "#2A1E25",
 				"#140E12", "#191217", "#22191F", "#1C1419", "#473A42", "#40F472B6"),
@@ -2570,7 +2561,6 @@ namespace LaunchPad.Model
 
 ===== Services\GameinstallWatcher.cs =====
 
-
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -2590,8 +2580,6 @@ namespace LaunchPad.Services
 		private readonly SettingsService _settingsService;
 		private readonly List<FileSystemWatcher> _watchers = new();
 
-		// Ugyanazt a custom mappát ne figyelje kétszer (a Settingsből később is hozzáadhatók mappák).
-		private readonly HashSet<string> _customWatchedFolders = new(StringComparer.OrdinalIgnoreCase);
 		private readonly Dictionary<string, FileSystemWatcher> _exeWatchersByPath =
 			new(StringComparer.OrdinalIgnoreCase);
 
@@ -2599,16 +2587,66 @@ namespace LaunchPad.Services
 		private readonly object _debounceLock = new();
 		private Timer? _debounceTimer;
 
-		// Custom mappák debounce-a: ezeknél a MÉLYSZKENNELÉST kell lefuttatni az érintett mappán,
-		// a gyors scannerek (Steam/Epic/...) a custom mappákat nem látják.
-		private readonly object _customLock = new();
-		private readonly HashSet<string> _pendingCustomFolders = new(StringComparer.OrdinalIgnoreCase);
-		private Timer? _customDebounceTimer;
-
 		private NotifyCollectionChangedEventHandler? _collectionChangedHandler;
 		private bool _disposed;
 
 		private static readonly TimeSpan DebounceDelay = TimeSpan.FromSeconds(5);
+
+		// -------------------------------------------------------------------
+		// CUSTOM MAPPÁK: beállítások
+		// -------------------------------------------------------------------
+
+		// Ennyi időnként fut a háttérciklus (új elemek, esedékes szkennelések, mappák karbantartása).
+		private static readonly TimeSpan CustomTick = TimeSpan.FromSeconds(5);
+
+		// Ennyi ideig nem történhet semmi egy elemben (almappa / exe), mielőtt nekilátunk.
+		// Kicsomagolás / másolás közben az események folyamatosan újraindítják a számlálást.
+		private static readonly TimeSpan CustomQuietPeriod = TimeSpan.FromSeconds(10);
+
+		// "Kész van-e a másolás": a mappa mérete + fájlszáma két mérés között (ennyi idővel) nem változhat.
+		// Ez fogja meg azt is, ha egy nagy fájl csendben, esemény nélkül másolódik.
+		private static readonly TimeSpan CustomSettleDelay = TimeSpan.FromSeconds(10);
+
+		// Ha a szken nem talált használható exe-t, így próbáljuk újra (utána feladjuk).
+		private static readonly TimeSpan[] CustomRetryDelays =
+		{
+			TimeSpan.FromSeconds(30),
+			TimeSpan.FromSeconds(60),
+			TimeSpan.FromSeconds(120),
+		};
+
+		// Biztonsági háló: ilyen időnként átnézzük, nincs-e a custom mappákban olyan elem, ami kimaradt.
+		private static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(5);
+
+		private sealed class PendingScan
+		{
+			public PendingScan(string root, string entry, DateTime nowUtc, bool fromSweep)
+			{
+				Root = root;
+				Entry = entry;
+				LastActivityUtc = nowUtc;
+				FromSweep = fromSweep;
+			}
+
+			public string Root { get; }
+			public string Entry { get; }
+			public DateTime LastActivityUtc { get; set; }
+			public DateTime NextAttemptUtc { get; set; } = DateTime.MinValue;
+			public string? LastSignature { get; set; }
+			public int Attempts { get; set; }
+
+			/// <summary>Átnézésből jött (nem friss másolás): ilyenkor nincs értelme sokszor újra próbálni.</summary>
+			public bool FromSweep { get; set; }
+		}
+
+		private readonly object _customLock = new();
+		private readonly Dictionary<string, FileSystemWatcher> _customWatchers = new(StringComparer.OrdinalIgnoreCase);
+		private readonly Dictionary<string, PendingScan> _pendingScans = new(StringComparer.OrdinalIgnoreCase);
+		private readonly HashSet<string> _gaveUp = new(StringComparer.OrdinalIgnoreCase);
+		private readonly HashSet<string> _dirtyRoots = new(StringComparer.OrdinalIgnoreCase);
+		private DateTime _lastSweepUtc = DateTime.UtcNow;
+		private Timer? _customTimer;
+		private int _customRunning;
 
 		public GameInstallWatcher(GameService gameService, SettingsService settingsService)
 		{
@@ -2666,6 +2704,20 @@ namespace LaunchPad.Services
 
 			_collectionChangedHandler = OnGamesCollectionChanged;
 			_gameService.Games.CollectionChanged += _collectionChangedHandler;
+
+			// Induláskor minden custom mappát átnézünk: ami új vagy kimaradt (pl. az app zárva volt,
+			// amikor bemásoltad), az a háttérben kerül be a könyvtárba.
+			lock (_customLock)
+			{
+				foreach (var root in _settingsService.Current.CustomGameFolders)
+					_dirtyRoots.Add(root);
+			}
+
+			_customTimer = new Timer(
+				callback: async _ => await CustomTickAsync(),
+				state: null,
+				dueTime: CustomTick,
+				period: CustomTick);
 		}
 
 		// A később hozzáadott játékok is kapjanak exe-watchert ÉS PropertyChanged feliratkozást
@@ -2688,31 +2740,6 @@ namespace LaunchPad.Services
 
 				RemoveUnusedExeWatchers();
 			}
-		}
-
-		/// <summary>
-		/// Custom mappa figyelése. Új alkönyvtár / exe megjelenésekor az ÉRINTETT mappán
-		/// mélyszken fut (a gyors scannerek a custom mappákat nem ismerik).
-		/// </summary>
-		public void WatchCustomFolder(string path)
-		{
-			if (_disposed || string.IsNullOrWhiteSpace(path)) return;
-			if (!_customWatchedFolders.Add(path)) return;
-
-			var watcher = TryCreateWatcher(
-				() => new FileSystemWatcher(path)
-				{
-					NotifyFilter = NotifyFilters.DirectoryName | NotifyFilters.FileName,
-					IncludeSubdirectories = false,
-				},
-				path);
-
-			if (watcher == null) return;
-
-			watcher.Created += (_, _) => OnCustomFolderChanged(path);
-			watcher.Deleted += (_, _) => OnCustomFolderChanged(path);
-			watcher.Renamed += (_, _) => OnCustomFolderChanged(path);
-			Register(watcher);
 		}
 
 		private void WatchForNewFolders(string path)
@@ -2811,54 +2838,393 @@ namespace LaunchPad.Services
 		}
 
 		// -------------------------------------------------------------------
-		// CUSTOM MAPPÁK
+		// CUSTOM MAPPÁK: figyelés
 		// -------------------------------------------------------------------
 
-		private void OnCustomFolderChanged(string folder)
+		/// <summary>
+		/// Custom mappa figyelése (almappákkal együtt). Igaz, ha most kezdtük el figyelni.
+		/// A UI szálról hívandó.
+		/// </summary>
+		public bool WatchCustomFolder(string path)
 		{
+			if (_disposed || string.IsNullOrWhiteSpace(path)) return false;
+			if (_customWatchers.ContainsKey(path)) return false;
+			if (!Directory.Exists(path)) return false;   // a háttérciklus később újra próbálja
+
+			var watcher = TryCreateWatcher(
+				() => new FileSystemWatcher(path)
+				{
+					NotifyFilter = NotifyFilters.DirectoryName | NotifyFilters.FileName,
+					IncludeSubdirectories = true,
+					InternalBufferSize = 64 * 1024,
+				},
+				path);
+
+			if (watcher == null) return false;
+
+			// Törlést nem figyelünk: azt az exe-nkénti figyelő és a rendszeres ellenőrzés már kezeli.
+			watcher.Created += (_, e) => OnCustomActivity(path, e.FullPath);
+			watcher.Renamed += (_, e) => OnCustomActivity(path, e.FullPath);
+			watcher.Error += (_, _) => OnCustomWatcherError(path);
+
+			_customWatchers[path] = watcher;
+			_watchers.Add(watcher);
+			return true;
+		}
+
+		private void UnwatchCustomFolder(string root)
+		{
+			if (_customWatchers.Remove(root, out var watcher))
+			{
+				_watchers.Remove(watcher);
+				try
+				{
+					watcher.EnableRaisingEvents = false;
+					watcher.Dispose();
+				}
+				catch (Exception ex)
+				{
+					Debug.WriteLine($"[GameInstallWatcher] Custom watcher leszedése: {ex.Message}");
+				}
+			}
+
 			lock (_customLock)
 			{
-				if (_disposed) return;
+				var keys = _pendingScans
+					.Where(kv => string.Equals(kv.Value.Root, root, StringComparison.OrdinalIgnoreCase))
+					.Select(kv => kv.Key)
+					.ToList();
 
-				_pendingCustomFolders.Add(folder);
+				foreach (var key in keys)
+					_pendingScans.Remove(key);
 
-				_customDebounceTimer?.Dispose();
-				_customDebounceTimer = new Timer(
-					callback: async _ => await RunCustomScanSafelyAsync(),
-					state: null,
-					dueTime: DebounceDelay,
-					period: Timeout.InfiniteTimeSpan);
+				_dirtyRoots.Remove(root);
 			}
 		}
 
-		private async Task RunCustomScanSafelyAsync()
+		/// <summary>Háttérszálról hívódik, minden egyes létrejött / átnevezett fájlra vagy mappára.</summary>
+		private void OnCustomActivity(string root, string fullPath)
 		{
-			List<string> folders;
+			if (_disposed) return;
+
+			var entry = GetEntryPath(root, fullPath);
+			if (entry == null) return;
+
+			var now = DateTime.UtcNow;
+
 			lock (_customLock)
 			{
-				folders = _pendingCustomFolders.ToList();
-				_pendingCustomFolders.Clear();
+				_gaveUp.Remove(entry);
+
+				// Már figyelt, épp másolódó elem: bármilyen mozgás azt jelenti, hogy még nincs vége.
+				if (_pendingScans.TryGetValue(entry, out var pending))
+				{
+					pending.LastActivityUtc = now;
+					pending.LastSignature = null;
+					pending.FromSweep = false;
+					return;
+				}
 			}
 
-			if (folders.Count == 0 || _disposed) return;
+			// Új elemnél csak a mappák és az exe-k számítanak (a sok apró fájl nem ébreszt fel semmit).
+			if (!IsRelevantPath(fullPath) || !IsUsableEntry(entry)) return;
+
+			lock (_customLock)
+			{
+				if (_disposed) return;
+				_pendingScans.TryAdd(entry, new PendingScan(root, entry, now, fromSweep: false));
+			}
+		}
+
+		private void OnCustomWatcherError(string root)
+		{
+			// Puffer-túlcsordulás: események vesztek el, ezért az egész gyökérmappát újra át kell nézni.
+			lock (_customLock)
+			{
+				if (_disposed) return;
+				_dirtyRoots.Add(root);
+			}
+		}
+
+		/// <summary>A gyökérmappa alatti első szintű elem útvonala (az almappa, vagy a közvetlenül benne lévő exe).</summary>
+		private static string? GetEntryPath(string root, string fullPath)
+		{
+			try
+			{
+				var relative = Path.GetRelativePath(root, fullPath);
+
+				if (relative == "." || relative == ".." ||
+					relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+					Path.IsPathRooted(relative))
+					return null;
+
+				var first = relative.Split(
+					new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, 2)[0];
+
+				return string.IsNullOrEmpty(first) ? null : Path.Combine(root, first);
+			}
+			catch
+			{
+				return null;
+			}
+		}
+
+		private static bool IsRelevantPath(string fullPath)
+		{
+			try
+			{
+				return fullPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || Directory.Exists(fullPath);
+			}
+			catch
+			{
+				return false;
+			}
+		}
+
+		/// <summary>Rejtett / rendszer elemet (pl. $RECYCLE.BIN) és a nem exe fájlokat nem szkennelünk.</summary>
+		private static bool IsUsableEntry(string entry)
+		{
+			try
+			{
+				var attributes = File.GetAttributes(entry);
+				if ((attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) return false;
+
+				return (attributes & FileAttributes.Directory) != 0
+					|| entry.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+			}
+			catch
+			{
+				return false;
+			}
+		}
+
+		// -------------------------------------------------------------------
+		// CUSTOM MAPPÁK: háttérciklus
+		// -------------------------------------------------------------------
+
+		private async Task CustomTickAsync()
+		{
+			if (_disposed) return;
+			if (Interlocked.CompareExchange(ref _customRunning, 1, 0) != 0) return;
 
 			try
 			{
-				await _gameService.DeepScanAndMergeAsync(folders);
-				_gameService.MarkMissingGamesAsDeleted();
-
-				// A settings listát/szótárat a UI szál módosítja máshol is -> oda marshal-oljuk.
-				var dispatcher = System.Windows.Application.Current?.Dispatcher;
-				dispatcher?.Invoke(() =>
-				{
-					foreach (var folder in folders)
-						_settingsService.Current.CustomFolderLastScanUtc[folder] = DateTime.UtcNow;
-					_settingsService.Save();
-				});
+				await ReconcileCustomFoldersAsync();
+				await SweepAsync();
+				await ProcessPendingAsync();
 			}
 			catch (Exception ex)
 			{
-				Debug.WriteLine($"[GameInstallWatcher] Custom scan hiba: {ex.Message}");
+				Debug.WriteLine($"[GameInstallWatcher] Custom ciklus hiba: {ex.Message}");
+			}
+			finally
+			{
+				Volatile.Write(ref _customRunning, 0);
+			}
+		}
+
+		/// <summary>
+		/// Karbantartás: a Settingsben később felvett mappák figyelése elindul, a törölteké leáll,
+		/// és az indításkor még nem elérhető mappa (pl. külső lemez) is megkapja a figyelőjét, amint megjelenik.
+		/// </summary>
+		private async Task ReconcileCustomFoldersAsync()
+		{
+			var dispatcher = System.Windows.Application.Current?.Dispatcher;
+			if (dispatcher == null) return;
+
+			await dispatcher.InvokeAsync(() =>
+			{
+				if (_disposed) return;
+
+				var wanted = new HashSet<string>(
+					_settingsService.Current.CustomGameFolders.Where(f => !string.IsNullOrWhiteSpace(f)),
+					StringComparer.OrdinalIgnoreCase);
+
+				foreach (var root in wanted)
+				{
+					if (!_customWatchers.ContainsKey(root) && WatchCustomFolder(root))
+					{
+						// Most jelent meg a mappa: ami közben bekerült, azt nem láttuk.
+						lock (_customLock) _dirtyRoots.Add(root);
+					}
+				}
+
+				foreach (var root in _customWatchers.Keys.Where(k => !wanted.Contains(k)).ToList())
+					UnwatchCustomFolder(root);
+			});
+		}
+
+		/// <summary>
+		/// Átnézi a custom mappákat olyan elemekért, amikhez még nincs játék a könyvtárban.
+		/// Indításkor, puffer-túlcsordulás után és 5 percenként fut.
+		/// </summary>
+		private async Task SweepAsync()
+		{
+			List<string> dirty;
+			bool periodic;
+
+			lock (_customLock)
+			{
+				dirty = _dirtyRoots.ToList();
+				_dirtyRoots.Clear();
+
+				periodic = DateTime.UtcNow - _lastSweepUtc >= SweepInterval;
+				if (periodic) _lastSweepUtc = DateTime.UtcNow;
+			}
+
+			if (dirty.Count == 0 && !periodic) return;
+
+			var dispatcher = System.Windows.Application.Current?.Dispatcher;
+			if (dispatcher == null) return;
+
+			var found = await dispatcher.InvokeAsync(() =>
+			{
+				var roots = periodic
+					? dirty.Union(_customWatchers.Keys, StringComparer.OrdinalIgnoreCase).ToList()
+					: dirty;
+
+				return _gameService.FindUnknownCustomEntries(roots);
+			});
+
+			var now = DateTime.UtcNow;
+
+			lock (_customLock)
+			{
+				foreach (var entry in found)
+				{
+					if (_pendingScans.ContainsKey(entry.FullPath)) continue;
+
+					// Ami már egyszer nem adott játékot, azt nem nézzük újra (csak ha történik benne valami).
+					if (dirty.Count == 0 && _gaveUp.Contains(entry.FullPath)) continue;
+
+					_pendingScans[entry.FullPath] = new PendingScan(entry.Root, entry.FullPath, now, fromSweep: true);
+				}
+			}
+		}
+
+		private async Task ProcessPendingAsync()
+		{
+			var now = DateTime.UtcNow;
+			List<PendingScan> due;
+
+			lock (_customLock)
+			{
+				due = _pendingScans.Values
+					.Where(p => now - p.LastActivityUtc >= CustomQuietPeriod && now >= p.NextAttemptUtc)
+					.ToList();
+			}
+
+			foreach (var item in due)
+			{
+				if (_disposed) return;
+				await ProcessOneAsync(item);
+			}
+		}
+
+		private async Task ProcessOneAsync(PendingScan item)
+		{
+			var started = DateTime.UtcNow;
+
+			// 1) Megvan még?
+			if (!File.Exists(item.Entry) && !Directory.Exists(item.Entry))
+			{
+				lock (_customLock) _pendingScans.Remove(item.Entry);
+				return;
+			}
+
+			// 2) Befejeződött a másolás? A méret + fájlszám két egymás utáni méréskor azonos kell legyen.
+			string signature = await Task.Run(() => ComputeSignature(item.Entry));
+
+			bool stable;
+			lock (_customLock)
+			{
+				stable = item.LastSignature != null && item.LastSignature == signature;
+				if (!stable)
+				{
+					item.LastSignature = signature;
+					item.NextAttemptUtc = DateTime.UtcNow + CustomSettleDelay;
+				}
+			}
+
+			if (!stable) return;
+
+			// 3) Szken (csak ez az egy elem)
+			int found;
+			try
+			{
+				found = await _gameService.ScanEntriesAndMergeAsync(
+					new[] { new CustomEntry(item.Root, item.Entry) });
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"[GameInstallWatcher] Custom szken hiba ({item.Entry}): {ex.Message}");
+				found = 0;
+			}
+
+			lock (_customLock)
+			{
+				if (!_pendingScans.ContainsKey(item.Entry)) return;   // közben leszedték
+
+				if (found > 0)
+				{
+					if (item.LastActivityUtc <= started)
+					{
+						_pendingScans.Remove(item.Entry);
+					}
+					else
+					{
+						// A szken alatt még történt valami: kicsit később újra ránézünk.
+						item.LastSignature = null;
+						item.Attempts = 0;
+					}
+					return;
+				}
+
+				// Még nincs használható exe (pl. még csak félig van kicsomagolva): újrapróbálás.
+				item.Attempts++;
+				int maxRetries = item.FromSweep ? 0 : CustomRetryDelays.Length;
+
+				if (item.Attempts > maxRetries)
+				{
+					_pendingScans.Remove(item.Entry);
+					_gaveUp.Add(item.Entry);
+					return;
+				}
+
+				item.LastSignature = null;
+				item.NextAttemptUtc = DateTime.UtcNow + CustomRetryDelays[item.Attempts - 1];
+			}
+		}
+
+		/// <summary>Fájlszám + összméret. Ha két mérés között változik, még folyik a másolás / kicsomagolás.</summary>
+		private static string ComputeSignature(string entry)
+		{
+			try
+			{
+				if (File.Exists(entry))
+					return "f:" + new FileInfo(entry).Length;
+
+				long bytes = 0;
+				int count = 0;
+
+				var options = new EnumerationOptions
+				{
+					RecurseSubdirectories = true,
+					IgnoreInaccessible = true,
+					AttributesToSkip = 0,
+				};
+
+				foreach (var file in new DirectoryInfo(entry).EnumerateFiles("*", options))
+				{
+					bytes += file.Length;
+					count++;
+				}
+
+				return $"d:{count}:{bytes}";
+			}
+			catch
+			{
+				return "error";
 			}
 		}
 
@@ -2982,6 +3348,7 @@ namespace LaunchPad.Services
 			}
 			_watchers.Clear();
 			_exeWatchersByPath.Clear();
+			_customWatchers.Clear();
 
 			lock (_debounceLock)
 			{
@@ -2989,17 +3356,18 @@ namespace LaunchPad.Services
 				_debounceTimer = null;
 			}
 
+			_customTimer?.Dispose();
+			_customTimer = null;
+
 			lock (_customLock)
 			{
-				_customDebounceTimer?.Dispose();
-				_customDebounceTimer = null;
-				_pendingCustomFolders.Clear();
+				_pendingScans.Clear();
+				_dirtyRoots.Clear();
+				_gaveUp.Clear();
 			}
 		}
 	}
 }
-
-
 
 
 ===== Services\GameLauncher.cs =====
@@ -3428,6 +3796,7 @@ namespace LaunchPad.Services
 ===== Services\GameProcessMonitor.cs =====
 
 
+
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -3470,6 +3839,14 @@ namespace LaunchPad.Services
 		// (pl. Steam újraindítja az exe-t), hogy ne legyen két külön session.
 		private static readonly TimeSpan StopGrace = TimeSpan.FromSeconds(12);
 
+		// Már egy ideje futó sessionnél a "nincs meg a játék" nem launcher-átadás, hanem tényleges kilépés,
+		// ezért ott elég egyetlen kimaradt kör. A hosszú türelmi idő csak a játék indulásakor kell.
+		private static readonly TimeSpan YoungSessionWindow = TimeSpan.FromMinutes(2);
+		private static readonly TimeSpan QuickStopGrace = TimeSpan.FromSeconds(1);
+
+		// Amíg fut játék, sűrűbben nézzük a processzeket, hogy a leállás gyorsan látsszon.
+		private static readonly TimeSpan ActivePollInterval = TimeSpan.FromSeconds(1.5);
+
 		// Két kör között ennyinél több idő telt el = a gép aludt / hibernált (a poll 4 mp).
 		private static readonly TimeSpan SleepGapThreshold = TimeSpan.FromSeconds(25);
 
@@ -3503,6 +3880,7 @@ namespace LaunchPad.Services
 		private Task? _loop;
 		private long _fastUntilTicks;
 		private volatile bool _stopped;
+		private volatile bool _anyActive;
 
 		public GameProcessMonitor(GameService gameService)
 		{
@@ -3690,7 +4068,7 @@ namespace LaunchPad.Services
 					Debug.WriteLine($"[GameProcessMonitor] Tick hiba: {ex.Message}");
 				}
 
-				var delay = IsFastPollActive() ? FastPollInterval : PollInterval;
+				var delay = IsFastPollActive() ? FastPollInterval : _anyActive ? ActivePollInterval : PollInterval;
 
 				try
 				{
@@ -3828,6 +4206,7 @@ namespace LaunchPad.Services
 			}
 
 			_lastTickUtc = nowUtc;
+			_anyActive = _gameService.Games.Any(g => g.ActiveSession != null);
 
 			// Indulás / leállás: azonnal mentünk. Futás közben: legfeljebb SaveInterval-onként.
 			if (structural || (flushed && nowUtc - _lastSaveUtc >= SaveInterval))
@@ -3885,10 +4264,15 @@ namespace LaunchPad.Services
 			}
 
 			// 5) Nem fut. Az EndedAt az utolsó látott futás ideje, ezért a türelmi idő nem számít bele.
-			if (active != null && (isFinal || now - active.EndedAt >= StopGrace))
+			if (active != null)
 			{
-				CloseSession(game, active.EndedAt);
-				return Change.Structural;
+				var grace = now - active.StartedAt < YoungSessionWindow ? StopGrace : QuickStopGrace;
+
+				if (isFinal || now - active.EndedAt >= grace)
+				{
+					CloseSession(game, active.EndedAt);
+					return Change.Structural;
+				}
 			}
 
 			return Change.None;
@@ -3923,7 +4307,9 @@ namespace LaunchPad.Services
 }
 
 
+
 ===== Services\GameScanner.cs =====
+
 
 
 
@@ -3942,6 +4328,9 @@ public class GameScanResult
     public string Source { get; set; } = string.Empty;
     public string? InstallRoot { get; set; }
 }
+
+/// <summary>Egy custom mappa első szintű eleme (almappa vagy exe). A watcher és az induláskori ellenőrzés használja.</summary>
+public sealed record CustomEntry(string Root, string FullPath);
 
 public class GameScanner
 {
@@ -4198,6 +4587,64 @@ public class GameScanner
             }
 
             Debug.WriteLine($"[ScanFoldersAsync] Osszesen talalt exe: {results.Count}");
+            return results;
+        });
+    }
+
+    /// <summary>
+    /// Egy custom mappa megadott első szintű elemeit szkenneli (nem az egész mappát).
+    /// Almappa = egy játék (a legvalószínűbb exe-vel), önálló exe = külön játék.
+    /// </summary>
+    public async Task<List<GameScanResult>> ScanEntriesAsync(
+        IEnumerable<CustomEntry> entries,
+        IProgress<string>? progress = null)
+    {
+        var list = entries.ToList();
+
+        return await Task.Run(() =>
+        {
+            var results = new List<GameScanResult>();
+
+            foreach (var entry in list)
+            {
+                try
+                {
+                    progress?.Report($"Scanning {Path.GetFileName(entry.FullPath)}...");
+
+                    if (File.Exists(entry.FullPath))
+                    {
+                        if (!entry.FullPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (IsLikelyNonGameExecutable(entry.FullPath)) continue;
+
+                        results.Add(new GameScanResult
+                        {
+                            ExePath = entry.FullPath,
+                            GameName = Path.GetFileNameWithoutExtension(entry.FullPath),
+                            Source = "Scan"
+                        });
+                        continue;
+                    }
+
+                    if (!Directory.Exists(entry.FullPath)) continue;
+                    if (ShouldExclude(entry.FullPath, entry.Root)) continue;
+
+                    var best = FindBestGameExecutable(entry.FullPath, entry.Root);
+                    if (best == null) continue;
+
+                    results.Add(new GameScanResult
+                    {
+                        ExePath = best.FullName,
+                        GameName = Path.GetFileName(Path.TrimEndingDirectorySeparator(entry.FullPath)),
+                        Source = "Scan",
+                        InstallRoot = entry.FullPath
+                    });
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[ScanEntriesAsync] HIBA a(z) {entry.FullPath} szkennelésekor: {ex.Message}");
+                }
+            }
+
             return results;
         });
     }
@@ -5193,7 +5640,9 @@ public class GameScanner
 }
 
 
+
 ===== Services\GameService.cs =====
+
 
 
 
@@ -5364,6 +5813,85 @@ namespace LaunchPad.Services
 				MergeWithScanResults(results);
 				Save();
 			});
+		}
+
+		/// <summary>
+		/// Csak a megadott custom-mappa elemeket szkenneli és olvasztja be. Visszaadja, hány játékot talált
+		/// (0 = még nincs használható exe, érdemes később újra próbálni).
+		/// </summary>
+		public async Task<int> ScanEntriesAndMergeAsync(IEnumerable<CustomEntry> entries, IProgress<string>? progress = null)
+		{
+			var results = await _scanner.ScanEntriesAsync(entries, progress).ConfigureAwait(false);
+
+			await _dispatcher.InvokeAsync(() =>
+			{
+				MergeWithScanResults(results);
+				Save();
+			});
+
+			return results.Count;
+		}
+
+		/// <summary>
+		/// A custom mappák azon első szintű elemei (almappa / exe), amikhez még egyetlen játék sincs a könyvtárban.
+		/// Csak a UI szálról hívható (a Games gyűjteményt olvassa).
+		/// </summary>
+		public List<CustomEntry> FindUnknownCustomEntries(IEnumerable<string> customFolders)
+		{
+			var result = new List<CustomEntry>();
+
+			var sources = Games
+				.Select(g => PathHelper.NormalizeFile(g.Source))
+				.Where(s => s != null)
+				.Select(s => s!)
+				.ToList();
+
+			foreach (var root in customFolders)
+			{
+				if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root)) continue;
+
+				IEnumerable<string> entries;
+				try { entries = Directory.EnumerateFileSystemEntries(root).ToList(); }
+				catch (Exception ex)
+				{
+					Debug.WriteLine($"[GameService] A mappa nem listázható ({root}): {ex.Message}");
+					continue;
+				}
+
+				foreach (var entry in entries)
+				{
+					try
+					{
+						var attributes = File.GetAttributes(entry);
+						if ((attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
+
+						bool isDirectory = (attributes & FileAttributes.Directory) != 0;
+						if (!isDirectory && !entry.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
+
+						if (IsEntryKnown(entry, isDirectory, sources)) continue;
+
+						result.Add(new CustomEntry(root, entry));
+					}
+					catch (Exception ex)
+					{
+						Debug.WriteLine($"[GameService] Elem kihagyva ({entry}): {ex.Message}");
+					}
+				}
+			}
+
+			return result;
+		}
+
+		private static bool IsEntryKnown(string entry, bool isDirectory, List<string> sources)
+		{
+			if (!isDirectory)
+			{
+				var file = PathHelper.NormalizeFile(entry);
+				return file != null && sources.Any(s => string.Equals(s, file, StringComparison.OrdinalIgnoreCase));
+			}
+
+			var dir = PathHelper.NormalizeDirectory(entry);
+			return dir != null && sources.Any(s => s.StartsWith(dir, StringComparison.OrdinalIgnoreCase));
 		}
 
 		/// <summary>Csak a UI szálról hívható.</summary>
@@ -5771,6 +6299,7 @@ namespace LaunchPad.Services
 		}
 	}
 }
+
 
 
 ===== Services\GameStorage.cs =====
@@ -9660,7 +10189,7 @@ namespace LaunchPad.View
 		<!-- Quick Launch egy sora: ikon + név (+ zöld pont, ha épp fut). Kattintásra indít. -->
 		<DataTemplate x:Key="QuickLaunchItemTemplate">
 			<Button Style="{StaticResource QuickLaunchButtonStyle}"
-					Margin="6 5 6 2"
+					Margin="6 0 6 10"
 					ToolTip="{Binding Name}"
 					Command="{Binding DataContext.LaunchCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
 					CommandParameter="{Binding}">
@@ -9731,7 +10260,7 @@ namespace LaunchPad.View
 	</UserControl.Resources>
     <Grid Background="{DynamicResource AppMenuBackgroundPrimary}">
 		<Grid.RowDefinitions>
-			<RowDefinition Height="10*" MaxHeight="400"/>
+			<RowDefinition Height="Auto" MaxHeight="400"/>
 			<RowDefinition Height="5*" MaxHeight="330"/>
 			<RowDefinition Height="*" MinHeight="150"/>
 			<RowDefinition Height="20"/>
@@ -9769,7 +10298,7 @@ namespace LaunchPad.View
 				<TextBlock Text="Quick Launch" Foreground="{DynamicResource AppFontColorPrimary}" Margin="10 10 10 0" FontSize="14"/>
 
 				<!-- A legutóbb játszott játékok (max. 6) egymás alatt, kattintásra indulnak -->
-				<ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+				<ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
 					<StackPanel Margin="0 8 0 6">
 						<ItemsControl ItemsSource="{Binding QuickLaunchGames}"
 									  ItemTemplate="{StaticResource QuickLaunchItemTemplate}"/>
@@ -10949,6 +11478,286 @@ namespace LaunchPad.View
 }
 
 
+===== View\PerGameBehaviorWindow.xaml =====
+
+<Window x:Class="LaunchPad.View.PerGameBehaviorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:helpers="clr-namespace:LaunchPad.Helpers"
+        Title="Per-game behavior"
+        Width="800" Height="660"
+        MinWidth="660" MinHeight="420"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Icon="/Resources/Images/Lp_Ikon.png"
+        Background="{DynamicResource AppBackgroundSecondary}"
+        Foreground="{DynamicResource AppFontColorPrimary}"
+        FontFamily="{DynamicResource AppFontFamily}">
+	<Window.Resources>
+
+		<!-- 3 pont gomb a sor végén -->
+		<Style x:Key="MoreButtonStyle" TargetType="Button">
+			<Setter Property="OverridesDefaultStyle" Value="True"/>
+			<Setter Property="Width" Value="34"/>
+			<Setter Property="Height" Value="34"/>
+			<Setter Property="Cursor" Value="Hand"/>
+			<Setter Property="Focusable" Value="False"/>
+			<Setter Property="ToolTip" Value="More"/>
+			<Setter Property="Template">
+				<Setter.Value>
+					<ControlTemplate TargetType="Button">
+						<Border x:Name="Bd" CornerRadius="8" Background="Transparent">
+							<ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+						</Border>
+						<ControlTemplate.Triggers>
+							<Trigger Property="IsMouseOver" Value="True">
+								<Setter TargetName="Bd" Property="Background" Value="{DynamicResource AppSelectedMenuItemBackground}"/>
+							</Trigger>
+							<Trigger Property="IsPressed" Value="True">
+								<Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
+							</Trigger>
+						</ControlTemplate.Triggers>
+					</ControlTemplate>
+				</Setter.Value>
+			</Setter>
+		</Style>
+
+		<!-- Menü app-stílusban (ugyanaz, mint a Libraryban) -->
+		<Style x:Key="AppContextMenuStyle" TargetType="ContextMenu">
+			<Setter Property="OverridesDefaultStyle" Value="True"/>
+			<Setter Property="Width" Value="210"/>
+			<Setter Property="HasDropShadow" Value="True"/>
+			<Setter Property="Template">
+				<Setter.Value>
+					<ControlTemplate TargetType="ContextMenu">
+						<Border Background="{DynamicResource AppMenuBackgroundSecondary}"
+								BorderBrush="{DynamicResource AppFontColorSecondary}"
+								BorderThickness="1"
+								CornerRadius="8"
+								Padding="4">
+							<StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+						</Border>
+					</ControlTemplate>
+				</Setter.Value>
+			</Setter>
+		</Style>
+
+		<Style x:Key="AppMenuItemStyle" TargetType="MenuItem">
+			<Setter Property="OverridesDefaultStyle" Value="True"/>
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+			<Setter Property="FontSize" Value="13"/>
+			<Setter Property="Cursor" Value="Hand"/>
+			<Setter Property="Template">
+				<Setter.Value>
+					<ControlTemplate TargetType="MenuItem">
+						<Border x:Name="Bd" Background="Transparent" CornerRadius="5" Padding="10,8" Margin="0,1">
+							<ContentPresenter ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+						</Border>
+						<ControlTemplate.Triggers>
+							<Trigger Property="IsHighlighted" Value="True">
+								<Setter TargetName="Bd" Property="Background" Value="{DynamicResource AppSelectedMenuItemBackground}"/>
+							</Trigger>
+						</ControlTemplate.Triggers>
+					</ControlTemplate>
+				</Setter.Value>
+			</Setter>
+		</Style>
+	</Window.Resources>
+
+	<Grid Margin="20">
+		<Grid.RowDefinitions>
+			<RowDefinition Height="Auto"/>
+			<RowDefinition Height="Auto"/>
+			<RowDefinition Height="*"/>
+			<RowDefinition Height="Auto"/>
+		</Grid.RowDefinitions>
+
+		<StackPanel Grid.Row="0">
+			<TextBlock Text="Per-game behavior" FontSize="22" FontWeight="SemiBold"
+					   Foreground="{DynamicResource AppFontColorPrimary}"/>
+			<TextBlock Text="Pick what happens when you press Play for each game. Default follows your Settings. The three-dot menu opens the full gaming modes for that game."
+					   FontSize="12" Opacity="0.65" TextWrapping="Wrap" Margin="0,4,0,14"
+					   Foreground="{DynamicResource AppFontColorPrimary}"/>
+		</StackPanel>
+
+		<TextBox x:Name="SearchBox" Grid.Row="1"
+				 Style="{StaticResource AppTextBox}"
+				 Height="34"
+				 Margin="0,0,0,10"
+				 helpers:TextBoxHelper.Placeholder="Search games..."
+				 TextChanged="SearchBox_TextChanged"/>
+
+		<Border Grid.Row="2" Style="{StaticResource AppCard}" Padding="6" Margin="0">
+			<ItemsControl x:Name="GameList"
+						  VirtualizingPanel.IsVirtualizing="True"
+						  VirtualizingPanel.ScrollUnit="Pixel"
+						  ScrollViewer.CanContentScroll="True">
+				<ItemsControl.Template>
+					<ControlTemplate TargetType="ItemsControl">
+						<ScrollViewer Focusable="False"
+									  CanContentScroll="True"
+									  VerticalScrollBarVisibility="Auto"
+									  HorizontalScrollBarVisibility="Disabled">
+							<ItemsPresenter/>
+						</ScrollViewer>
+					</ControlTemplate>
+				</ItemsControl.Template>
+				<ItemsControl.ItemsPanel>
+					<ItemsPanelTemplate>
+						<VirtualizingStackPanel/>
+					</ItemsPanelTemplate>
+				</ItemsControl.ItemsPanel>
+				<ItemsControl.ItemTemplate>
+					<DataTemplate>
+						<Border Height="48" CornerRadius="6" Padding="8,0,2,0" Margin="0,0,4,4"
+								Background="{DynamicResource AppBackgroundSecondary}">
+							<Grid>
+								<Grid.ColumnDefinitions>
+									<ColumnDefinition Width="Auto"/>
+									<ColumnDefinition Width="*"/>
+									<ColumnDefinition Width="Auto"/>
+									<ColumnDefinition Width="Auto"/>
+								</Grid.ColumnDefinitions>
+
+								<Border Width="32" Height="32" CornerRadius="6" Padding="3" Margin="0,0,10,0"
+										Background="{DynamicResource AppBackgroundPrimary}">
+									<Image Source="{Binding Icon}" Stretch="Uniform"
+										   RenderOptions.BitmapScalingMode="HighQuality"/>
+								</Border>
+
+								<TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13"
+										   Foreground="{DynamicResource AppFontColorPrimary}"
+										   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+										   Margin="0,0,10,0"/>
+
+								<!-- Nincs GroupName: a sor saját StackPanelje csoportosítja a 4 chipet -->
+								<StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+									<RadioButton Style="{StaticResource AppChipRadio}" Margin="0,0,4,0" Content="Default" IsChecked="{Binding IsDefault}"/>
+									<RadioButton Style="{StaticResource AppChipRadio}" Margin="0,0,4,0" Content="Automatic" IsChecked="{Binding IsAuto}"/>
+									<RadioButton Style="{StaticResource AppChipRadio}" Margin="0,0,4,0" Content="Ask" IsChecked="{Binding IsAsk}"/>
+									<RadioButton Style="{StaticResource AppChipRadio}" Margin="0" Content="None" IsChecked="{Binding IsOff}"/>
+								</StackPanel>
+
+								<!-- 3 pontos menü -->
+								<Button Grid.Column="3" Style="{StaticResource MoreButtonStyle}" Margin="6,0,0,0"
+										Click="More_Click">
+									<TextBlock Text="&#xE712;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+											   Foreground="{DynamicResource AppFontColorPrimary}"/>
+									<Button.ContextMenu>
+										<ContextMenu Style="{StaticResource AppContextMenuStyle}">
+											<MenuItem Header="Set gaming modes..."
+													  Style="{StaticResource AppMenuItemStyle}"
+													  Click="SetGamingModes_Click"/>
+										</ContextMenu>
+									</Button.ContextMenu>
+								</Button>
+							</Grid>
+						</Border>
+					</DataTemplate>
+				</ItemsControl.ItemTemplate>
+			</ItemsControl>
+		</Border>
+
+		<Button Grid.Row="3"
+				Content="Close"
+				Style="{StaticResource AppGhostButton}"
+				HorizontalAlignment="Right"
+				Width="100"
+				Margin="0,14,0,0"
+				IsCancel="True"
+				Click="Close_Click"/>
+	</Grid>
+</Window>
+
+
+===== View\PerGameBehaviorWindow.xaml.cs =====
+
+using System;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using LaunchPad.Services;
+using LaunchPad.ViewModel;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LaunchPad.View
+{
+	/// <summary>
+	/// Játékonkénti Play-viselkedés (Default / Automatic / Ask / None) egy listában,
+	/// a sor végén lévő 3 ponttal pedig a teljes "Set gaming modes..." ablak, mint a Libraryban.
+	/// </summary>
+	public partial class PerGameBehaviorWindow : Window
+	{
+		private readonly GameModeService _modes;
+		private readonly ObservableCollection<GameBehaviorRow> _rows = new();
+		private readonly ListCollectionView _view;
+
+		public PerGameBehaviorWindow()
+		{
+			InitializeComponent();
+
+			var gameService = App.ServiceProvider.GetRequiredService<GameService>();
+			_modes = App.ServiceProvider.GetRequiredService<GameModeService>();
+
+			foreach (var game in gameService.Games.Where(g => !g.IsExcluded))
+				_rows.Add(new GameBehaviorRow(game));
+
+			_view = new ListCollectionView(_rows);
+			_view.SortDescriptions.Add(new SortDescription(nameof(GameBehaviorRow.Name), ListSortDirection.Ascending));
+			_view.Filter = item => item is GameBehaviorRow row && Matches(row);
+
+			GameList.ItemsSource = _view;
+		}
+
+		private bool Matches(GameBehaviorRow row)
+		{
+			var text = SearchBox?.Text.Trim() ?? string.Empty;
+			if (text.Length == 0) return true;
+
+			return CultureInfo.CurrentCulture.CompareInfo.IndexOf(
+				row.Name ?? string.Empty, text,
+				CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+		}
+
+		private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => _view?.Refresh();
+
+		/// <summary>A 3 pontos gomb bal kattintásra is megnyitja a menüt (mint a Libraryban).</summary>
+		private void More_Click(object sender, RoutedEventArgs e)
+		{
+			if (sender is not Button { ContextMenu: { } menu } button) return;
+
+			menu.PlacementTarget = button;
+			menu.Placement = PlacementMode.Bottom;
+			menu.HorizontalOffset = button.ActualWidth - menu.Width;
+			menu.IsOpen = true;
+		}
+
+		private void SetGamingModes_Click(object sender, RoutedEventArgs e)
+		{
+			if (sender is not MenuItem item) return;
+			if (ItemsControl.ItemsControlFromItemContainer(item) is not ContextMenu
+				{ PlacementTarget: FrameworkElement { DataContext: GameBehaviorRow row } }) return;
+
+			var window = new GameModeWindow(row.Game, GameModeWindowMode.Edit, _modes, this);
+			if (window.ShowDialog() != true) return;
+
+			// Ugyanaz, mint a Library "Set gaming modes..." menüpontja.
+			row.Game.LaunchBehaviorOverride = window.SelectedBehavior;
+			_modes.ApplyChoice(row.Game, window.SelectedToolIds, window.StartSteam);
+
+			row.Refresh();   // a chipek mutassák az új állapotot
+		}
+
+		private void Close_Click(object sender, RoutedEventArgs e) => Close();
+	}
+}
+
+
 ===== View\PickGameView.xaml =====
 
 <UserControl x:Class="LaunchPad.View.PickGameView"
@@ -12089,6 +12898,7 @@ namespace LaunchPad.View
 
 
 
+
 <UserControl x:Class="LaunchPad.View.Settings"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -12284,78 +13094,21 @@ namespace LaunchPad.View
 						</StackPanel>
 					</Border>
 
-					<!-- Játékonkénti beállítás -->
+					<!-- Játékonkénti beállítás: popupban szerkeszthető -->
 					<Border Style="{StaticResource SettingRow}">
-						<StackPanel>
-							<TextBlock Text="Per-game behavior" Style="{StaticResource RowTitle}"/>
-							<TextBlock Text="Pick what happens for each game. Default follows the setting above."
-									   Style="{StaticResource RowDesc}"/>
-
-							<TextBox Style="{StaticResource AppTextBox}"
-									 Height="34"
-									 Margin="0,10,0,10"
-									 helpers:TextBoxHelper.Placeholder="Search games..."
-									 Text="{Binding GameFilter, UpdateSourceTrigger=PropertyChanged}"/>
-
-							<Border Height="300" CornerRadius="8"
-									Background="{DynamicResource AppMenuBackgroundSecondary}"
-									BorderBrush="{DynamicResource AppBorderColorSecondary}"
-									BorderThickness="1">
-								<ItemsControl ItemsSource="{Binding GameRows}"
-											  Margin="6,6,2,6"
-											  VirtualizingPanel.IsVirtualizing="True"
-											  VirtualizingPanel.ScrollUnit="Pixel"
-											  ScrollViewer.CanContentScroll="True">
-									<ItemsControl.Template>
-										<ControlTemplate TargetType="ItemsControl">
-											<ScrollViewer Focusable="False"
-														  CanContentScroll="True"
-														  VerticalScrollBarVisibility="Auto"
-														  HorizontalScrollBarVisibility="Disabled">
-												<ItemsPresenter/>
-											</ScrollViewer>
-										</ControlTemplate>
-									</ItemsControl.Template>
-									<ItemsControl.ItemsPanel>
-										<ItemsPanelTemplate>
-											<VirtualizingStackPanel/>
-										</ItemsPanelTemplate>
-									</ItemsControl.ItemsPanel>
-									<ItemsControl.ItemTemplate>
-										<DataTemplate>
-											<Border Height="44" CornerRadius="6" Padding="8,0,6,0" Margin="0,0,4,4"
-													Background="{DynamicResource AppBackgroundSecondary}">
-												<Grid>
-													<Grid.ColumnDefinitions>
-														<ColumnDefinition Width="Auto"/>
-														<ColumnDefinition Width="*"/>
-														<ColumnDefinition Width="Auto"/>
-													</Grid.ColumnDefinitions>
-
-													<Border Width="30" Height="30" CornerRadius="6" Padding="3" Margin="0,0,10,0"
-															Background="{DynamicResource AppBackgroundPrimary}">
-														<Image Source="{Binding Icon}" Stretch="Uniform"
-															   RenderOptions.BitmapScalingMode="HighQuality"/>
-													</Border>
-
-													<TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="13"
-															   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-															   Margin="0,0,10,0"/>
-
-													<!-- Nincs GroupName: a sor saját StackPanelje csoportosítja a 4 chipet -->
-													<StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-														<RadioButton Style="{StaticResource AppChipRadio}" Margin="0,0,4,0" Content="Default" IsChecked="{Binding IsDefault}"/>
-														<RadioButton Style="{StaticResource AppChipRadio}" Margin="0,0,4,0" Content="Automatic" IsChecked="{Binding IsAuto}"/>
-														<RadioButton Style="{StaticResource AppChipRadio}" Margin="0,0,4,0" Content="Ask" IsChecked="{Binding IsAsk}"/>
-														<RadioButton Style="{StaticResource AppChipRadio}" Margin="0" Content="None" IsChecked="{Binding IsOff}"/>
-													</StackPanel>
-												</Grid>
-											</Border>
-										</DataTemplate>
-									</ItemsControl.ItemTemplate>
-								</ItemsControl>
-							</Border>
-						</StackPanel>
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<StackPanel Margin="0,0,16,0">
+								<TextBlock Text="Different behavior for specific games" Style="{StaticResource RowTitle}"/>
+								<TextBlock Text="Override the default above for individual games, or open their full gaming modes."
+										   Style="{StaticResource RowDesc}"/>
+							</StackPanel>
+							<Button Grid.Column="1" Style="{StaticResource AppOutlineButton}" Content="Per-game behavior"
+									VerticalAlignment="Center" Command="{Binding OpenPerGameBehaviorCommand}"/>
+						</Grid>
 					</Border>
 
 					<!-- Egyéni appok -->
@@ -12384,8 +13137,10 @@ namespace LaunchPad.View
 														   VerticalAlignment="Center"/>
 												<StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center">
 													<TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
+															   Foreground="{DynamicResource AppFontColorPrimary}"
 															   TextTrimming="CharacterEllipsis"/>
 													<TextBlock Text="{Binding Path}" ToolTip="{Binding Path}" FontSize="11" Opacity="0.6"
+															   Foreground="{DynamicResource AppFontColorPrimary}"
 															   TextTrimming="CharacterEllipsis"/>
 												</StackPanel>
 												<Button Grid.Column="2"
@@ -12553,6 +13308,7 @@ namespace LaunchPad.View
 		</StackPanel>
 	</ScrollViewer>
 </UserControl>
+
 
 
 ===== View\Settings.xaml.cs =====
@@ -13851,6 +14607,7 @@ namespace LaunchPad.ViewModel
 
 ===== ViewModel\GameBehaviorRow.cs =====
 
+
 using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using LaunchPad.Model;
@@ -13897,6 +14654,15 @@ namespace LaunchPad.ViewModel
 			set { if (value) Set(LaunchBehavior.Off); }
 		}
 
+		/// <summary>Újraolvastatja a chipeket (pl. miután a "Set gaming modes" ablak átállította a játékot).</summary>
+		public void Refresh()
+		{
+			OnPropertyChanged(nameof(IsDefault));
+			OnPropertyChanged(nameof(IsAuto));
+			OnPropertyChanged(nameof(IsAsk));
+			OnPropertyChanged(nameof(IsOff));
+		}
+
 		private void Set(LaunchBehavior? behavior)
 		{
 			if (Game.LaunchBehaviorOverride == behavior) return;
@@ -13910,6 +14676,7 @@ namespace LaunchPad.ViewModel
 		}
 	}
 }
+
 
 
 ===== ViewModel\HomeViewModel.cs =====
@@ -15075,6 +15842,7 @@ namespace LaunchPad.ViewModel
 ===== ViewModel\SettingsViewModel.cs =====
 
 
+
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -15156,17 +15924,6 @@ namespace LaunchPad.ViewModel
 
 		public bool HasNoCustomApps => CustomApps.Count == 0;
 
-		private readonly ObservableCollection<GameBehaviorRow> _gameRows = new();
-		private bool _rowsRebuildQueued;
-
-		/// <summary>A "Per-game behavior" lista: szűrt + név szerint rendezett nézet.</summary>
-		public System.Windows.Data.ListCollectionView GameRows { get; private set; } = null!;
-
-		[ObservableProperty]
-		private string gameFilter = string.Empty;
-
-		partial void OnGameFilterChanged(string value) => GameRows?.Refresh();
-
 		public bool GameModeAuto { get => S.GameModeBehavior == LaunchBehavior.Auto; set { if (value) SetGameMode(LaunchBehavior.Auto); } }
 		public bool GameModeAsk { get => S.GameModeBehavior == LaunchBehavior.Ask; set { if (value) SetGameMode(LaunchBehavior.Ask); } }
 		public bool GameModeOff { get => S.GameModeBehavior == LaunchBehavior.Off; set { if (value) SetGameMode(LaunchBehavior.Off); } }
@@ -15188,45 +15945,15 @@ namespace LaunchPad.ViewModel
 			foreach (var app in S.CustomGameModeApps)
 				CustomApps.Add(app);
 			CustomApps.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasNoCustomApps));
-
-			GameRows = new System.Windows.Data.ListCollectionView(_gameRows);
-			GameRows.SortDescriptions.Add(new System.ComponentModel.SortDescription(
-				nameof(GameBehaviorRow.Name), System.ComponentModel.ListSortDirection.Ascending));
-			GameRows.Filter = item => item is GameBehaviorRow row && MatchesGameFilter(row);
-
-			RebuildGameRows();
-
-			// Gyenge (weak) feliratkozás: a VM-et nem tartja életben a singleton játéklista.
-			System.Collections.Specialized.CollectionChangedEventManager.AddHandler(_gameService.Games, OnGamesChanged);
 		}
 
-		private void OnGamesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+		[RelayCommand]
+		private void OpenPerGameBehavior()
 		{
-			if (_rowsRebuildQueued) return;
-			_rowsRebuildQueued = true;
-
-			Application.Current.Dispatcher.BeginInvoke(new Action(() =>
-			{
-				_rowsRebuildQueued = false;
-				RebuildGameRows();
-			}));
-		}
-
-		private void RebuildGameRows()
-		{
-			_gameRows.Clear();
-			foreach (var game in _gameService.Games.Where(g => !g.IsExcluded))
-				_gameRows.Add(new GameBehaviorRow(game));
-		}
-
-		private bool MatchesGameFilter(GameBehaviorRow row)
-		{
-			var text = GameFilter.Trim();
-			if (text.Length == 0) return true;
-
-			return System.Globalization.CultureInfo.CurrentCulture.CompareInfo.IndexOf(
-				row.Name ?? string.Empty, text,
-				System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0;
+			var window = new PerGameBehaviorWindow();
+			if (Application.Current.MainWindow is { IsVisible: true } owner)
+				window.Owner = owner;
+			window.ShowDialog();
 		}
 
 		[RelayCommand]
@@ -15604,6 +16331,7 @@ namespace LaunchPad.ViewModel
 				MessageBoxButton.OK, MessageBoxImage.Warning);
 	}
 }
+
 
 
 ===== ViewModel\StatisticsViewModel.cs =====
