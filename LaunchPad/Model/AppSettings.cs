@@ -1,4 +1,3 @@
-﻿
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
@@ -34,6 +33,12 @@ namespace LaunchPad.Model
 		public List<string> ExcludedGamePaths { get; set; } = new();
 
 		/// <summary>
+		/// A "What to play?" oldal Custom listája: a benne lévő játékok exe útvonala (Game.Source).
+		/// A listát a PickPoolEditorWindow szerkeszti, a kerék / swipe / kocka ebből dolgozik.
+		/// </summary>
+		public List<string> PickCustomGamePaths { get; set; } = new();
+
+		/// <summary>
 		/// Az első indításkori "custom mappák" ablak már megjelent. Enélkül, ha az első scan
 		/// nem talált semmit (Games.Count == 0), az ablak MINDEN indításkor újra feljönne.
 		/// </summary>
@@ -55,6 +60,9 @@ namespace LaunchPad.Model
 
 		/// <summary>A minimize gomb a tálcára (tray) küldi az appot a tálca gomb helyett.</summary>
 		public bool MinimizeToTray { get; set; }
+
+		/// <summary>A Play gomb után a LaunchPad ablaka a tálcára (tray) kerül, hogy a játék kapja a képernyőt. Alapból be van kapcsolva.</summary>
+		public bool HideToTrayOnPlay { get; set; } = true;
 
 		/// <summary>Melyik oldal nyíljon meg induláskor: Home / Library / Statistics.</summary>
 		public string DefaultPage { get; set; } = "Home";

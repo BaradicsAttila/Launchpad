@@ -273,6 +273,15 @@ namespace LaunchPad
 				vm.IsPickSelected = true;
 		}
 
+		/// <summary>Elrejti a főablakot a tálcára (pl. a Play gomb után). Az app és a játékidő-követés fut tovább.</summary>
+		public void HideMainWindowToTray()
+		{
+			if (!_startupFinished || _mainWindow == null || !_mainWindow.IsVisible) return;
+
+			_mainWindow.Hide();
+			OnWindowHiddenToTray();
+		}
+
 		public void ExitApplication()
 		{
 			IsExiting = true;
@@ -439,6 +448,3 @@ namespace LaunchPad
 		}
 	}
 }
-
-
-

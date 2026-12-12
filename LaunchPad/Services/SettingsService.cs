@@ -1,4 +1,3 @@
-﻿
 using System;
 using System.Windows;
 using System.Windows.Media;
@@ -142,6 +141,7 @@ namespace LaunchPad.Services
 				CustomGameFolders = old.CustomGameFolders,
 				CustomFolderLastScanUtc = old.CustomFolderLastScanUtc,
 				ExcludedGamePaths = old.ExcludedGamePaths,
+				PickCustomGamePaths = old.PickCustomGamePaths,
 				FirstRunCompleted = old.FirstRunCompleted,
 				InitialSetupCompleted = true,
 				TrayHintShown = old.TrayHintShown,

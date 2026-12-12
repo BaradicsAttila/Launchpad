@@ -1,5 +1,3 @@
-﻿
-
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -233,6 +231,18 @@ namespace LaunchPad.ViewModel
 			{
 				if (S.MinimizeToTray == value) return;
 				S.MinimizeToTray = value;
+				_settings.Save();
+				OnPropertyChanged();
+			}
+		}
+
+		public bool HideToTrayOnPlay
+		{
+			get => S.HideToTrayOnPlay;
+			set
+			{
+				if (S.HideToTrayOnPlay == value) return;
+				S.HideToTrayOnPlay = value;
 				_settings.Save();
 				OnPropertyChanged();
 			}
@@ -488,4 +498,3 @@ namespace LaunchPad.ViewModel
 				MessageBoxButton.OK, MessageBoxImage.Warning);
 	}
 }
-

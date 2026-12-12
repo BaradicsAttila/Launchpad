@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -30,8 +31,9 @@ namespace LaunchPad.View
 		// ---- kerék
 		private const double WheelCenter = 220;
 		private const double WheelRadius = 214;
-		private const double LabelInner = 72;
-		private const int WheelMaxGames = 10;
+
+		// Ennyi játékig kerül név a szeletekre; fölötte (pl. 80 játék) csak színes szeletek látszanak.
+		private const int MaxLabeledSegments = 40;
 
 		// ---- kocka
 		private const int RollTicks = 24;
@@ -52,6 +54,13 @@ namespace LaunchPad.View
 		private readonly Random _rng = new();
 		private readonly GameService _gameService = null!;
 		private readonly GameLauncher _launcher = null!;
+		private readonly SettingsService _settings = null!;
+
+		// "Picked this session": a legutóbbi döntések (csak amíg az app fut)
+		private const int HistorySize = 4;
+		private readonly ObservableCollection<Game> _history = new();
+
+		private enum PoolKind { All, Favourites, Recent, Never, Lately, Custom }
 
 		private bool _ready;
 
@@ -93,6 +102,8 @@ namespace LaunchPad.View
 
 			_gameService = App.ServiceProvider.GetRequiredService<GameService>();
 			_launcher = App.ServiceProvider.GetRequiredService<GameLauncher>();
+			_settings = App.ServiceProvider.GetRequiredService<SettingsService>();
+			RecentList.ItemsSource = _history;
 
 			Unloaded += (_, _) => StopRoll();
 
@@ -104,25 +115,57 @@ namespace LaunchPad.View
 		// KÉSZLET + MÓDOK
 		// -------------------------------------------------------------------
 
-		private List<Game> GetPool()
+		private PoolKind CurrentPool =>
+			PoolFav.IsChecked == true ? PoolKind.Favourites
+			: PoolRecent.IsChecked == true ? PoolKind.Recent
+			: PoolNever.IsChecked == true ? PoolKind.Never
+			: PoolLately.IsChecked == true ? PoolKind.Lately
+			: PoolCustom.IsChecked == true ? PoolKind.Custom
+			: PoolKind.All;
+
+		private List<Game> GetPool() => GetPool(CurrentPool);
+
+		/// <summary>A kiválasztott készlet MINDEN játéka (a kerékre is az összes kerül, nincs felső korlát).</summary>
+		private List<Game> GetPool(PoolKind kind)
 		{
-			IEnumerable<Game> games = _gameService.Games.Where(g => !g.IsExcluded && !g.IsDeleted);
+			var playable = _gameService.Games.Where(PickPools.IsPlayable);
 
-			if (PoolFav.IsChecked == true)
+			switch (kind)
 			{
-				games = games.Where(g => g.IsFavourite);
+				case PoolKind.Favourites:
+					return playable.Where(PickPools.IsFavourite).ToList();
+				case PoolKind.Recent:
+					return playable.Where(PickPools.IsRecent).ToList();
+				case PoolKind.Never:
+					return playable.Where(PickPools.IsNever).ToList();
+				case PoolKind.Lately:
+					return playable.Where(PickPools.IsNotLately).ToList();
+				case PoolKind.Custom:
+					var keys = new HashSet<string>(_settings.Current.PickCustomGamePaths, StringComparer.OrdinalIgnoreCase);
+					return playable.Where(g => keys.Contains(PickPools.KeyOf(g))).ToList();
+				default:
+					return playable.ToList();
 			}
-			else if (PoolNever.IsChecked == true)
-			{
-				games = games.Where(g => g.TotalPlaytimeSeconds == 0);
-			}
-			else if (PoolLately.IsChecked == true)
-			{
-				var limit = DateTime.UtcNow.AddDays(-30);
-				games = games.Where(g => g.LastPlayedUtc == null || g.LastPlayedUtc < limit);
-			}
+		}
 
-			return games.ToList();
+		private static string Describe(PoolKind kind) => kind switch
+		{
+			PoolKind.Favourites => "Every game you starred.",
+			PoolKind.Recent => $"Games you played in the last {PickPools.RecentDays} days.",
+			PoolKind.Never => "Games that have no session yet.",
+			PoolKind.Lately => $"Games you have not touched for {PickPools.LatelyDays}+ days, or never.",
+			PoolKind.Custom => "Your own hand-picked list. It is saved, so you only set it up once.",
+			_ => "Every game in your library.",
+		};
+
+		private void UpdatePoolCounts()
+		{
+			CountAll.Text = GetPool(PoolKind.All).Count.ToString();
+			CountFav.Text = GetPool(PoolKind.Favourites).Count.ToString();
+			CountRecent.Text = GetPool(PoolKind.Recent).Count.ToString();
+			CountNever.Text = GetPool(PoolKind.Never).Count.ToString();
+			CountLately.Text = GetPool(PoolKind.Lately).Count.ToString();
+			CountCustom.Text = GetPool(PoolKind.Custom).Count.ToString();
 		}
 
 		private void Mode_Checked(object sender, RoutedEventArgs e)
@@ -135,20 +178,62 @@ namespace LaunchPad.View
 			if (_ready) Rebuild();
 		}
 
+		private void EditPool_Click(object sender, RoutedEventArgs e)
+		{
+			var window = new PickPoolEditorWindow();
+			if (Window.GetWindow(this) is { IsVisible: true } owner)
+				window.Owner = owner;
+
+			if (window.ShowDialog() == true)
+				Rebuild();
+		}
+
+		/// <summary>Az "In the pool" sor: a készlet első játékai ikonként.</summary>
+		private void UpdatePreview(List<Game> pool)
+		{
+			PoolPreviewLabel.Text = $"IN THE POOL  ·  {pool.Count}";
+			PoolPreview.ItemsSource = pool
+				.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
+				.Take(24)
+				.ToList();
+		}
+
+		private void RememberPick(Game game)
+		{
+			_history.Remove(game);
+			_history.Insert(0, game);
+			while (_history.Count > HistorySize)
+				_history.RemoveAt(_history.Count - 1);
+
+			RecentEmpty.Visibility = _history.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+		}
+
 		/// <summary>Mód- vagy készletváltás után mindent újraépít.</summary>
 		private void Rebuild()
 		{
 			StopRoll();
 
+			var kind = CurrentPool;
 			bool wheel = ModeWheel.IsChecked == true;
 			bool swipe = ModeSwipe.IsChecked == true;
 			bool dice = ModeDice.IsChecked == true;
 
-			var pool = GetPool();
+			var pool = GetPool(kind);
+			UpdatePoolCounts();
+			UpdatePreview(pool);
+
+			PoolDescription.Text = Describe(kind);
+			EditPoolButton.Visibility = kind == PoolKind.Custom ? Visibility.Visible : Visibility.Collapsed;
 			PoolCountText.Text = pool.Count == 1 ? "1 game in the pool" : $"{pool.Count} games in the pool";
 
 			bool enough = pool.Count >= (swipe ? 1 : 2);
-			EmptyHint.Visibility = enough ? Visibility.Collapsed : Visibility.Visible;
+			EmptyBox.Visibility = enough ? Visibility.Collapsed : Visibility.Visible;
+			EmptyEditButton.Visibility = kind == PoolKind.Custom ? Visibility.Visible : Visibility.Collapsed;
+			EmptyHint.Text = kind == PoolKind.Custom
+				? (pool.Count == 0
+					? "Your custom list is empty. Add the games you want to pick from."
+					: "Add at least two games to your custom list to use the wheel or the dice.")
+				: "Not enough games here. Try another category.";
 
 			WheelDiceHost.Visibility = enough && !swipe ? Visibility.Visible : Visibility.Collapsed;
 			SwipeHost.Visibility = enough && swipe ? Visibility.Visible : Visibility.Collapsed;
@@ -196,6 +281,7 @@ namespace LaunchPad.View
 			}
 
 			_result = game;
+			RememberPick(game);
 			PopIn();
 			ResultKicker.Text = "YOUR PICK";
 			ResultActions.Visibility = Visibility.Visible;
@@ -239,6 +325,7 @@ namespace LaunchPad.View
 
 			_result.IsFavourite = !_result.IsFavourite;
 			UpdateFavButton();
+			UpdatePoolCounts();
 		}
 
 		private void Again_Click(object sender, RoutedEventArgs e)
@@ -279,12 +366,18 @@ namespace LaunchPad.View
 			_spinning = false;
 			SpinButton.IsEnabled = true;
 
-			_wheelGames = pool.OrderBy(_ => _rng.Next()).Take(WheelMaxGames).ToList();
+			// A készlet MINDEN játéka a keréken van, véletlen sorrendben.
+			_wheelGames = pool.OrderBy(_ => _rng.Next()).ToList();
 			int n = _wheelGames.Count;
 			if (n < 2) return;
 
 			double step = 360.0 / n;
-			double fontSize = n <= 6 ? 15 : 13;
+
+			// Sok szeletnél kisebb betű, később már név sincs (csak színes szeletek) és vékonyabb vonalak.
+			bool showLabels = n <= MaxLabeledSegments;
+			double fontSize = n <= 8 ? 15 : n <= 14 ? 13 : n <= 22 ? 11 : n <= 30 ? 9.5 : 8.5;
+			double labelInner = n <= 14 ? 72 : n <= 24 ? 82 : 96;
+			double lineWidth = n <= 24 ? 2 : n <= 60 ? 1 : 0.5;
 
 			// Külső gyűrű
 			var rim = new Ellipse { Width = 440, Height = 440, StrokeThickness = 6, Fill = Brushes.Transparent };
@@ -304,7 +397,7 @@ namespace LaunchPad.View
 				}
 				geometry.Freeze();
 
-				var segment = new Path { Data = geometry, StrokeThickness = 2 };
+				var segment = new Path { Data = geometry, StrokeThickness = lineWidth };
 				segment.SetResourceReference(Shape.FillProperty, "AppBackgroundPrimary");
 				segment.SetResourceReference(Shape.StrokeProperty, "AppBackgroundSecondary");
 				WheelCanvas.Children.Add(segment);
@@ -314,15 +407,16 @@ namespace LaunchPad.View
 				WheelCanvas.Children.Add(overlay);
 				_segmentOverlays.Add(overlay);
 
-				WheelCanvas.Children.Add(CreateLabel(_wheelGames[i].Name, (i + 0.5) * step, fontSize));
+				if (showLabels)
+					WheelCanvas.Children.Add(CreateLabel(_wheelGames[i].Name, (i + 0.5) * step, fontSize, labelInner));
 			}
 		}
 
 		/// <summary>A név a szelet közepén, sugárirányban fekszik; a bal oldalon megfordítjuk, hogy olvasható maradjon.</summary>
-		private static UIElement CreateLabel(string name, double centerAngle, double fontSize)
+		private static UIElement CreateLabel(string name, double centerAngle, double fontSize, double inner)
 		{
-			double width = WheelRadius - LabelInner - 14;
-			const double height = 22;
+			double width = WheelRadius - inner - 14;
+			double height = Math.Ceiling(fontSize * 1.7);
 			double direction = centerAngle - 90;          // WPF: 0° = jobbra, óramutató szerint
 			bool flipped = centerAngle > 180;
 
@@ -346,12 +440,12 @@ namespace LaunchPad.View
 			var transform = new TransformGroup();
 			if (flipped)
 			{
-				transform.Children.Add(new TranslateTransform(-(LabelInner + width), 0));
+				transform.Children.Add(new TranslateTransform(-(inner + width), 0));
 				transform.Children.Add(new RotateTransform(direction + 180, 0, height / 2));
 			}
 			else
 			{
-				transform.Children.Add(new TranslateTransform(LabelInner, 0));
+				transform.Children.Add(new TranslateTransform(inner, 0));
 				transform.Children.Add(new RotateTransform(direction, 0, height / 2));
 			}
 			holder.RenderTransform = transform;
@@ -705,10 +799,12 @@ namespace LaunchPad.View
 				{
 					case SwipeAction.Play:
 						SwipeStatus.Text = $"Launching {game.Name}...";
+						RememberPick(game);
 						_ = LaunchGameAsync(game);
 						break;
 					case SwipeAction.Favourite:
 						game.IsFavourite = true;
+						UpdatePoolCounts();
 						SwipeStatus.Text = $"{game.Name} is now in your favourites.";
 						break;
 					default:
@@ -727,5 +823,3 @@ namespace LaunchPad.View
 		}
 	}
 }
-
-

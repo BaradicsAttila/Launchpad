@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -40,15 +40,17 @@ namespace LaunchPad.Services
 
 		private readonly GameProcessMonitor _monitor;
 		private readonly GameModeService _modes;
+		private readonly SettingsService _settings;
 		private readonly Dictionary<Game, DateTime> _recentLaunches = new();
 
 		// Azok a játékok, amiknél épp folyik az indítás (popup / Steam-várakozás közben).
 		private readonly HashSet<Game> _pending = new();
 
-		public GameLauncher(GameProcessMonitor monitor, GameModeService modes)
+		public GameLauncher(GameProcessMonitor monitor, GameModeService modes, SettingsService settings)
 		{
 			_monitor = monitor;
 			_modes = modes;
+			_settings = settings;
 		}
 
 		public async Task<LaunchResult> LaunchAsync(Game game)
@@ -142,6 +144,11 @@ namespace LaunchPad.Services
 		public async Task<LaunchResult> LaunchWithFeedbackAsync(Game game)
 		{
 			var result = await LaunchAsync(game);
+
+			// Sikeres indítás után a LaunchPad a tálcára kerül (ha ez be van kapcsolva a Settingsben).
+			// A játékidő-követés a tálcán is fut tovább.
+			if (result.Outcome == LaunchOutcome.Started && _settings.Current.HideToTrayOnPlay)
+				(Application.Current as App)?.HideMainWindowToTray();
 
 			if (result.Outcome is LaunchOutcome.FileMissing or LaunchOutcome.Failed)
 			{

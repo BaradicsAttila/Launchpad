@@ -12,13 +12,53 @@
 			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
 		</Style>
 
-		<!-- Kicsi, halk felirat (pl. "POOL") -->
+		<!-- Kicsi, halk felirat (pl. "IN THE POOL") -->
 		<Style x:Key="MiniLabel" TargetType="TextBlock">
 			<Setter Property="FontSize" Value="11"/>
 			<Setter Property="FontWeight" Value="SemiBold"/>
 			<Setter Property="Opacity" Value="0.5"/>
 			<Setter Property="VerticalAlignment" Value="Center"/>
 		</Style>
+
+		<!-- Készlet-kártya: nagy szám + név -->
+		<Style x:Key="PoolCountStyle" TargetType="TextBlock">
+			<Setter Property="FontSize" Value="24"/>
+			<Setter Property="FontWeight" Value="SemiBold"/>
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorSecondary}"/>
+		</Style>
+
+		<Style x:Key="PoolNameStyle" TargetType="TextBlock">
+			<Setter Property="FontSize" Value="12"/>
+			<Setter Property="Margin" Value="0,2,0,0"/>
+			<Setter Property="Opacity" Value="0.8"/>
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+			<Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+		</Style>
+
+		<!-- Ikon-csempe az "In the pool" sorban -->
+		<DataTemplate x:Key="PoolIconTemplate">
+			<Border Width="36" Height="36" CornerRadius="8" Padding="4" Margin="0,0,6,4"
+					Background="{DynamicResource AppBackgroundSecondary}"
+					ToolTip="{Binding Name}">
+				<Image Source="{Binding Icon}" Stretch="Uniform"
+					   RenderOptions.BitmapScalingMode="HighQuality"/>
+			</Border>
+		</DataTemplate>
+
+		<!-- "Picked this session" pirula -->
+		<DataTemplate x:Key="RecentPickTemplate">
+			<Border CornerRadius="14" Padding="5,4,12,4" Margin="0,0,6,4"
+					Background="{DynamicResource AppBackgroundSecondary}"
+					BorderBrush="{DynamicResource AppTitlebarBackground}" BorderThickness="1"
+					ToolTip="{Binding Name}">
+				<StackPanel Orientation="Horizontal">
+					<Image Source="{Binding Icon}" Width="20" Height="20" Stretch="Uniform"
+						   RenderOptions.BitmapScalingMode="HighQuality"/>
+					<TextBlock Text="{Binding Name}" FontSize="12" Margin="7,0,0,0" MaxWidth="130"
+							   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+				</StackPanel>
+			</Border>
+		</DataTemplate>
 
 		<!-- A kerék közepén lévő SPIN gomb: hoverre kitöltődik az akcentszínnel -->
 		<Style x:Key="HubButtonStyle" TargetType="Button">
@@ -117,7 +157,9 @@
 		<Grid.RowDefinitions>
 			<RowDefinition Height="Auto"/>
 			<RowDefinition Height="Auto"/>
+			<RowDefinition Height="Auto"/>
 			<RowDefinition Height="*"/>
+			<RowDefinition Height="Auto"/>
 		</Grid.RowDefinitions>
 
 		<!-- ============ FEJLÉC: cím + mód-választó ============ -->
@@ -149,26 +191,70 @@
 			</Border>
 		</Grid>
 
-		<!-- ============ KÉSZLET ============ -->
-		<StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,18,0,0">
-			<TextBlock Text="PICK FROM" Style="{StaticResource MiniLabel}" Margin="2,0,12,6"/>
-			<RadioButton x:Name="PoolAll" GroupName="PickPool" Style="{StaticResource AppChipRadio}" Content="All games" IsChecked="True" Checked="Pool_Checked"/>
-			<RadioButton x:Name="PoolFav" GroupName="PickPool" Style="{StaticResource AppChipRadio}" Content="Favourites" Checked="Pool_Checked"/>
-			<RadioButton x:Name="PoolNever" GroupName="PickPool" Style="{StaticResource AppChipRadio}" Content="Never played" Checked="Pool_Checked"/>
-			<RadioButton x:Name="PoolLately" GroupName="PickPool" Style="{StaticResource AppChipRadio}" Content="Not played lately" Checked="Pool_Checked"/>
-		</StackPanel>
+		<!-- ============ KÉSZLETEK: kártyák számlálóval ============ -->
+		<UniformGrid Grid.Row="1" Columns="6" Margin="0,18,0,0">
+			<RadioButton x:Name="PoolAll" GroupName="PickPool" Style="{StaticResource AppChoiceCard}" Margin="0,0,8,0" IsChecked="True" Checked="Pool_Checked">
+				<StackPanel>
+					<TextBlock x:Name="CountAll" Text="0" Style="{StaticResource PoolCountStyle}"/>
+					<TextBlock Text="All games" Style="{StaticResource PoolNameStyle}"/>
+				</StackPanel>
+			</RadioButton>
+			<RadioButton x:Name="PoolFav" GroupName="PickPool" Style="{StaticResource AppChoiceCard}" Margin="0,0,8,0" Checked="Pool_Checked">
+				<StackPanel>
+					<TextBlock x:Name="CountFav" Text="0" Style="{StaticResource PoolCountStyle}"/>
+					<TextBlock Text="Favourites" Style="{StaticResource PoolNameStyle}"/>
+				</StackPanel>
+			</RadioButton>
+			<RadioButton x:Name="PoolRecent" GroupName="PickPool" Style="{StaticResource AppChoiceCard}" Margin="0,0,8,0" Checked="Pool_Checked">
+				<StackPanel>
+					<TextBlock x:Name="CountRecent" Text="0" Style="{StaticResource PoolCountStyle}"/>
+					<TextBlock Text="Recently played" Style="{StaticResource PoolNameStyle}"/>
+				</StackPanel>
+			</RadioButton>
+			<RadioButton x:Name="PoolNever" GroupName="PickPool" Style="{StaticResource AppChoiceCard}" Margin="0,0,8,0" Checked="Pool_Checked">
+				<StackPanel>
+					<TextBlock x:Name="CountNever" Text="0" Style="{StaticResource PoolCountStyle}"/>
+					<TextBlock Text="Never played" Style="{StaticResource PoolNameStyle}"/>
+				</StackPanel>
+			</RadioButton>
+			<RadioButton x:Name="PoolLately" GroupName="PickPool" Style="{StaticResource AppChoiceCard}" Margin="0,0,8,0" Checked="Pool_Checked">
+				<StackPanel>
+					<TextBlock x:Name="CountLately" Text="0" Style="{StaticResource PoolCountStyle}"/>
+					<TextBlock Text="Not played lately" Style="{StaticResource PoolNameStyle}"/>
+				</StackPanel>
+			</RadioButton>
+			<RadioButton x:Name="PoolCustom" GroupName="PickPool" Style="{StaticResource AppChoiceCard}" Margin="0" Checked="Pool_Checked">
+				<StackPanel>
+					<TextBlock x:Name="CountCustom" Text="0" Style="{StaticResource PoolCountStyle}"/>
+					<TextBlock Text="Custom list" Style="{StaticResource PoolNameStyle}"/>
+				</StackPanel>
+			</RadioButton>
+		</UniformGrid>
+
+		<!-- Mi van a kiválasztott készletben + a Custom lista szerkesztése -->
+		<Grid Grid.Row="2" Margin="2,12,0,0" MinHeight="34">
+			<Grid.ColumnDefinitions>
+				<ColumnDefinition Width="*"/>
+				<ColumnDefinition Width="Auto"/>
+			</Grid.ColumnDefinitions>
+			<TextBlock x:Name="PoolDescription" FontSize="13" Opacity="0.7" VerticalAlignment="Center"
+					   TextTrimming="CharacterEllipsis"/>
+			<Button x:Name="EditPoolButton" Grid.Column="1" Style="{StaticResource AppOutlineButton}"
+					Content="Edit custom list..." Visibility="Collapsed" Click="EditPool_Click"/>
+		</Grid>
 
 		<!-- ============ SZÍNPAD ============ -->
-		<Grid Grid.Row="2" Margin="0,8,0,0">
+		<Grid Grid.Row="3" Margin="0,8,0,0">
 
-			<TextBlock x:Name="EmptyHint"
-					   Text="Not enough games here. Try another filter."
-					   FontSize="14" Opacity="0.6"
-					   HorizontalAlignment="Center" VerticalAlignment="Center"
-					   Visibility="Collapsed"/>
+			<StackPanel x:Name="EmptyBox" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+				<TextBlock x:Name="EmptyHint" FontSize="14" Opacity="0.7" TextAlignment="Center"
+						   TextWrapping="Wrap" MaxWidth="420"/>
+				<Button x:Name="EmptyEditButton" Content="Edit custom list..." Style="{StaticResource AppPrimaryButton}"
+						HorizontalAlignment="Center" Margin="0,16,0,0" Visibility="Collapsed" Click="EditPool_Click"/>
+			</StackPanel>
 
 			<!-- ===== KERÉK + KOCKA (közös eredmény-kártya) ===== -->
-			<Grid x:Name="WheelDiceHost" MaxWidth="1100" HorizontalAlignment="Center">
+			<Grid x:Name="WheelDiceHost" MaxWidth="1150" HorizontalAlignment="Center">
 				<Grid.ColumnDefinitions>
 					<ColumnDefinition x:Name="LeftCol" Width="3*"/>
 					<ColumnDefinition x:Name="RightCol" Width="2*"/>
@@ -348,5 +434,49 @@
 				</StackPanel>
 			</Grid>
 		</Grid>
+
+		<!-- ============ ALSÓ SÁV: mi van a készletben + a mostani döntések ============ -->
+		<Border Grid.Row="4" Margin="0,14,0,0" Padding="16,12" CornerRadius="10"
+				Background="{DynamicResource AppBackgroundPrimary}"
+				BorderBrush="{DynamicResource AppBorderColorSecondary}" BorderThickness="1">
+			<Grid>
+				<Grid.ColumnDefinitions>
+					<ColumnDefinition Width="3*"/>
+					<ColumnDefinition Width="28"/>
+					<ColumnDefinition Width="2*"/>
+				</Grid.ColumnDefinitions>
+
+				<StackPanel Grid.Column="0">
+					<TextBlock x:Name="PoolPreviewLabel" Text="IN THE POOL" Style="{StaticResource MiniLabel}" Margin="0,0,0,8"/>
+					<ItemsControl x:Name="PoolPreview" MinHeight="36" MaxHeight="40" ClipToBounds="True"
+								  ItemTemplate="{StaticResource PoolIconTemplate}">
+						<ItemsControl.ItemsPanel>
+							<ItemsPanelTemplate>
+								<WrapPanel/>
+							</ItemsPanelTemplate>
+						</ItemsControl.ItemsPanel>
+					</ItemsControl>
+				</StackPanel>
+
+				<Border Grid.Column="1" Width="1" HorizontalAlignment="Center"
+						Background="{DynamicResource AppBorderColorSecondary}"/>
+
+				<StackPanel Grid.Column="2">
+					<TextBlock Text="PICKED THIS SESSION" Style="{StaticResource MiniLabel}" Margin="0,0,0,8"/>
+					<Grid MinHeight="36">
+						<ItemsControl x:Name="RecentList" MaxHeight="64" ClipToBounds="True"
+									  ItemTemplate="{StaticResource RecentPickTemplate}">
+							<ItemsControl.ItemsPanel>
+								<ItemsPanelTemplate>
+									<WrapPanel/>
+								</ItemsPanelTemplate>
+							</ItemsControl.ItemsPanel>
+						</ItemsControl>
+						<TextBlock x:Name="RecentEmpty" Text="Nothing yet. Spin, swipe or roll!" FontSize="12" Opacity="0.55"
+								   VerticalAlignment="Center"/>
+					</Grid>
+				</StackPanel>
+			</Grid>
+		</Border>
 	</Grid>
 </UserControl>

@@ -296,6 +296,15 @@ namespace LaunchPad
 				vm.IsPickSelected = true;
 		}
 
+		/// <summary>Elrejti a főablakot a tálcára (pl. a Play gomb után). Az app és a játékidő-követés fut tovább.</summary>
+		public void HideMainWindowToTray()
+		{
+			if (!_startupFinished || _mainWindow == null || !_mainWindow.IsVisible) return;
+
+			_mainWindow.Hide();
+			OnWindowHiddenToTray();
+		}
+
 		public void ExitApplication()
 		{
 			IsExiting = true;
@@ -462,9 +471,6 @@ namespace LaunchPad
 		}
 	}
 }
-
-
-
 
 
 ===== AssemblyInfo.cs =====
@@ -805,6 +811,51 @@ namespace LaunchPad.Helpers
 			var f = NormalizeFile(file);
 			return dir != null && f != null && f.StartsWith(dir, StringComparison.OrdinalIgnoreCase);
 		}
+	}
+}
+
+
+===== Helpers\PickPools.cs =====
+
+using System;
+using LaunchPad.Model;
+
+namespace LaunchPad.Helpers
+{
+	/// <summary>
+	/// A "What to play?" oldal készleteinek (pool) közös szabályai. A PickGameView és a Custom lista
+	/// szerkesztője (PickPoolEditorWindow) is ezt használja, így a "Recently played" stb. mindenhol ugyanazt jelenti.
+	/// </summary>
+	public static class PickPools
+	{
+		/// <summary>"Recently played": ennyi napon belül játszott játékok.</summary>
+		public const int RecentDays = 7;
+
+		/// <summary>"Not played lately": ennél régebben (vagy sosem) játszott játékok.</summary>
+		public const int LatelyDays = 30;
+
+		/// <summary>Csak az elindítható, könyvtárban látszó játék kerülhet a készletbe.</summary>
+		public static bool IsPlayable(Game game) => !game.IsExcluded && !game.IsDeleted;
+
+		public static bool IsFavourite(Game game) => game.IsFavourite;
+
+		public static bool IsRecent(Game game)
+		{
+			var last = game.LastPlayedUtc;
+			return last.HasValue && last.Value >= DateTime.UtcNow.AddDays(-RecentDays);
+		}
+
+		public static bool IsNever(Game game) => game.TotalPlaytimeSeconds == 0;
+
+		public static bool IsNotLately(Game game)
+		{
+			var last = game.LastPlayedUtc;
+			return !last.HasValue || last.Value < DateTime.UtcNow.AddDays(-LatelyDays);
+		}
+
+		/// <summary>A Custom listában a játék azonosítója: a normalizált exe útvonal.</summary>
+		public static string KeyOf(Game game) =>
+			PathHelper.NormalizeFile(game.Source) ?? game.Source ?? string.Empty;
 	}
 }
 
@@ -1501,7 +1552,6 @@ namespace LaunchPad
 
 ===== Model\AppSettings.cs =====
 
-
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
@@ -1537,6 +1587,12 @@ namespace LaunchPad.Model
 		public List<string> ExcludedGamePaths { get; set; } = new();
 
 		/// <summary>
+		/// A "What to play?" oldal Custom listája: a benne lévő játékok exe útvonala (Game.Source).
+		/// A listát a PickPoolEditorWindow szerkeszti, a kerék / swipe / kocka ebből dolgozik.
+		/// </summary>
+		public List<string> PickCustomGamePaths { get; set; } = new();
+
+		/// <summary>
 		/// Az első indításkori "custom mappák" ablak már megjelent. Enélkül, ha az első scan
 		/// nem talált semmit (Games.Count == 0), az ablak MINDEN indításkor újra feljönne.
 		/// </summary>
@@ -1558,6 +1614,9 @@ namespace LaunchPad.Model
 
 		/// <summary>A minimize gomb a tálcára (tray) küldi az appot a tálca gomb helyett.</summary>
 		public bool MinimizeToTray { get; set; }
+
+		/// <summary>A Play gomb után a LaunchPad ablaka a tálcára (tray) kerül, hogy a játék kapja a képernyőt. Alapból be van kapcsolva.</summary>
+		public bool HideToTrayOnPlay { get; set; } = true;
 
 		/// <summary>Melyik oldal nyíljon meg induláskor: Home / Library / Statistics.</summary>
 		public string DefaultPage { get; set; } = "Home";
@@ -3662,15 +3721,17 @@ namespace LaunchPad.Services
 
 		private readonly GameProcessMonitor _monitor;
 		private readonly GameModeService _modes;
+		private readonly SettingsService _settings;
 		private readonly Dictionary<Game, DateTime> _recentLaunches = new();
 
 		// Azok a játékok, amiknél épp folyik az indítás (popup / Steam-várakozás közben).
 		private readonly HashSet<Game> _pending = new();
 
-		public GameLauncher(GameProcessMonitor monitor, GameModeService modes)
+		public GameLauncher(GameProcessMonitor monitor, GameModeService modes, SettingsService settings)
 		{
 			_monitor = monitor;
 			_modes = modes;
+			_settings = settings;
 		}
 
 		public async Task<LaunchResult> LaunchAsync(Game game)
@@ -3764,6 +3825,11 @@ namespace LaunchPad.Services
 		public async Task<LaunchResult> LaunchWithFeedbackAsync(Game game)
 		{
 			var result = await LaunchAsync(game);
+
+			// Sikeres indítás után a LaunchPad a tálcára kerül (ha ez be van kapcsolva a Settingsben).
+			// A játékidő-követés a tálcán is fut tovább.
+			if (result.Outcome == LaunchOutcome.Started && _settings.Current.HideToTrayOnPlay)
+				(Application.Current as App)?.HideMainWindowToTray();
 
 			if (result.Outcome is LaunchOutcome.FileMissing or LaunchOutcome.Failed)
 			{
@@ -6860,7 +6926,6 @@ namespace LaunchPad.Services
 
 ===== Services\SettingsService.cs =====
 
-
 using System;
 using System.Windows;
 using System.Windows.Media;
@@ -7004,6 +7069,7 @@ namespace LaunchPad.Services
 				CustomGameFolders = old.CustomGameFolders,
 				CustomFolderLastScanUtc = old.CustomFolderLastScanUtc,
 				ExcludedGamePaths = old.ExcludedGamePaths,
+				PickCustomGamePaths = old.PickCustomGamePaths,
 				FirstRunCompleted = old.FirstRunCompleted,
 				InitialSetupCompleted = true,
 				TrayHintShown = old.TrayHintShown,
@@ -12068,13 +12134,53 @@ namespace LaunchPad.View
 			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
 		</Style>
 
-		<!-- Kicsi, halk felirat (pl. "POOL") -->
+		<!-- Kicsi, halk felirat (pl. "IN THE POOL") -->
 		<Style x:Key="MiniLabel" TargetType="TextBlock">
 			<Setter Property="FontSize" Value="11"/>
 			<Setter Property="FontWeight" Value="SemiBold"/>
 			<Setter Property="Opacity" Value="0.5"/>
 			<Setter Property="VerticalAlignment" Value="Center"/>
 		</Style>
+
+		<!-- Készlet-kártya: nagy szám + név -->
+		<Style x:Key="PoolCountStyle" TargetType="TextBlock">
+			<Setter Property="FontSize" Value="24"/>
+			<Setter Property="FontWeight" Value="SemiBold"/>
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorSecondary}"/>
+		</Style>
+
+		<Style x:Key="PoolNameStyle" TargetType="TextBlock">
+			<Setter Property="FontSize" Value="12"/>
+			<Setter Property="Margin" Value="0,2,0,0"/>
+			<Setter Property="Opacity" Value="0.8"/>
+			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
+			<Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+		</Style>
+
+		<!-- Ikon-csempe az "In the pool" sorban -->
+		<DataTemplate x:Key="PoolIconTemplate">
+			<Border Width="36" Height="36" CornerRadius="8" Padding="4" Margin="0,0,6,4"
+					Background="{DynamicResource AppBackgroundSecondary}"
+					ToolTip="{Binding Name}">
+				<Image Source="{Binding Icon}" Stretch="Uniform"
+					   RenderOptions.BitmapScalingMode="HighQuality"/>
+			</Border>
+		</DataTemplate>
+
+		<!-- "Picked this session" pirula -->
+		<DataTemplate x:Key="RecentPickTemplate">
+			<Border CornerRadius="14" Padding="5,4,12,4" Margin="0,0,6,4"
+					Background="{DynamicResource AppBackgroundSecondary}"
+					BorderBrush="{DynamicResource AppTitlebarBackground}" BorderThickness="1"
+					ToolTip="{Binding Name}">
+				<StackPanel Orientation="Horizontal">
+					<Image Source="{Binding Icon}" Width="20" Height="20" Stretch="Uniform"
+						   RenderOptions.BitmapScalingMode="HighQuality"/>
+					<TextBlock Text="{Binding Name}" FontSize="12" Margin="7,0,0,0" MaxWidth="130"
+							   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+				</StackPanel>
+			</Border>
+		</DataTemplate>
 
 		<!-- A kerék közepén lévő SPIN gomb: hoverre kitöltődik az akcentszínnel -->
 		<Style x:Key="HubButtonStyle" TargetType="Button">
@@ -12173,7 +12279,9 @@ namespace LaunchPad.View
 		<Grid.RowDefinitions>
 			<RowDefinition Height="Auto"/>
 			<RowDefinition Height="Auto"/>
+			<RowDefinition Height="Auto"/>
 			<RowDefinition Height="*"/>
+			<RowDefinition Height="Auto"/>
 		</Grid.RowDefinitions>
 
 		<!-- ============ FEJLÉC: cím + mód-választó ============ -->
@@ -12205,26 +12313,70 @@ namespace LaunchPad.View
 			</Border>
 		</Grid>
 
-		<!-- ============ KÉSZLET ============ -->
-		<StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,18,0,0">
-			<TextBlock Text="PICK FROM" Style="{StaticResource MiniLabel}" Margin="2,0,12,6"/>
-			<RadioButton x:Name="PoolAll" GroupName="PickPool" Style="{StaticResource AppChipRadio}" Content="All games" IsChecked="True" Checked="Pool_Checked"/>
-			<RadioButton x:Name="PoolFav" GroupName="PickPool" Style="{StaticResource AppChipRadio}" Content="Favourites" Checked="Pool_Checked"/>
-			<RadioButton x:Name="PoolNever" GroupName="PickPool" Style="{StaticResource AppChipRadio}" Content="Never played" Checked="Pool_Checked"/>
-			<RadioButton x:Name="PoolLately" GroupName="PickPool" Style="{StaticResource AppChipRadio}" Content="Not played lately" Checked="Pool_Checked"/>
-		</StackPanel>
+		<!-- ============ KÉSZLETEK: kártyák számlálóval ============ -->
+		<UniformGrid Grid.Row="1" Columns="6" Margin="0,18,0,0">
+			<RadioButton x:Name="PoolAll" GroupName="PickPool" Style="{StaticResource AppChoiceCard}" Margin="0,0,8,0" IsChecked="True" Checked="Pool_Checked">
+				<StackPanel>
+					<TextBlock x:Name="CountAll" Text="0" Style="{StaticResource PoolCountStyle}"/>
+					<TextBlock Text="All games" Style="{StaticResource PoolNameStyle}"/>
+				</StackPanel>
+			</RadioButton>
+			<RadioButton x:Name="PoolFav" GroupName="PickPool" Style="{StaticResource AppChoiceCard}" Margin="0,0,8,0" Checked="Pool_Checked">
+				<StackPanel>
+					<TextBlock x:Name="CountFav" Text="0" Style="{StaticResource PoolCountStyle}"/>
+					<TextBlock Text="Favourites" Style="{StaticResource PoolNameStyle}"/>
+				</StackPanel>
+			</RadioButton>
+			<RadioButton x:Name="PoolRecent" GroupName="PickPool" Style="{StaticResource AppChoiceCard}" Margin="0,0,8,0" Checked="Pool_Checked">
+				<StackPanel>
+					<TextBlock x:Name="CountRecent" Text="0" Style="{StaticResource PoolCountStyle}"/>
+					<TextBlock Text="Recently played" Style="{StaticResource PoolNameStyle}"/>
+				</StackPanel>
+			</RadioButton>
+			<RadioButton x:Name="PoolNever" GroupName="PickPool" Style="{StaticResource AppChoiceCard}" Margin="0,0,8,0" Checked="Pool_Checked">
+				<StackPanel>
+					<TextBlock x:Name="CountNever" Text="0" Style="{StaticResource PoolCountStyle}"/>
+					<TextBlock Text="Never played" Style="{StaticResource PoolNameStyle}"/>
+				</StackPanel>
+			</RadioButton>
+			<RadioButton x:Name="PoolLately" GroupName="PickPool" Style="{StaticResource AppChoiceCard}" Margin="0,0,8,0" Checked="Pool_Checked">
+				<StackPanel>
+					<TextBlock x:Name="CountLately" Text="0" Style="{StaticResource PoolCountStyle}"/>
+					<TextBlock Text="Not played lately" Style="{StaticResource PoolNameStyle}"/>
+				</StackPanel>
+			</RadioButton>
+			<RadioButton x:Name="PoolCustom" GroupName="PickPool" Style="{StaticResource AppChoiceCard}" Margin="0" Checked="Pool_Checked">
+				<StackPanel>
+					<TextBlock x:Name="CountCustom" Text="0" Style="{StaticResource PoolCountStyle}"/>
+					<TextBlock Text="Custom list" Style="{StaticResource PoolNameStyle}"/>
+				</StackPanel>
+			</RadioButton>
+		</UniformGrid>
+
+		<!-- Mi van a kiválasztott készletben + a Custom lista szerkesztése -->
+		<Grid Grid.Row="2" Margin="2,12,0,0" MinHeight="34">
+			<Grid.ColumnDefinitions>
+				<ColumnDefinition Width="*"/>
+				<ColumnDefinition Width="Auto"/>
+			</Grid.ColumnDefinitions>
+			<TextBlock x:Name="PoolDescription" FontSize="13" Opacity="0.7" VerticalAlignment="Center"
+					   TextTrimming="CharacterEllipsis"/>
+			<Button x:Name="EditPoolButton" Grid.Column="1" Style="{StaticResource AppOutlineButton}"
+					Content="Edit custom list..." Visibility="Collapsed" Click="EditPool_Click"/>
+		</Grid>
 
 		<!-- ============ SZÍNPAD ============ -->
-		<Grid Grid.Row="2" Margin="0,8,0,0">
+		<Grid Grid.Row="3" Margin="0,8,0,0">
 
-			<TextBlock x:Name="EmptyHint"
-					   Text="Not enough games here. Try another filter."
-					   FontSize="14" Opacity="0.6"
-					   HorizontalAlignment="Center" VerticalAlignment="Center"
-					   Visibility="Collapsed"/>
+			<StackPanel x:Name="EmptyBox" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed">
+				<TextBlock x:Name="EmptyHint" FontSize="14" Opacity="0.7" TextAlignment="Center"
+						   TextWrapping="Wrap" MaxWidth="420"/>
+				<Button x:Name="EmptyEditButton" Content="Edit custom list..." Style="{StaticResource AppPrimaryButton}"
+						HorizontalAlignment="Center" Margin="0,16,0,0" Visibility="Collapsed" Click="EditPool_Click"/>
+			</StackPanel>
 
 			<!-- ===== KERÉK + KOCKA (közös eredmény-kártya) ===== -->
-			<Grid x:Name="WheelDiceHost" MaxWidth="1100" HorizontalAlignment="Center">
+			<Grid x:Name="WheelDiceHost" MaxWidth="1150" HorizontalAlignment="Center">
 				<Grid.ColumnDefinitions>
 					<ColumnDefinition x:Name="LeftCol" Width="3*"/>
 					<ColumnDefinition x:Name="RightCol" Width="2*"/>
@@ -12404,6 +12556,50 @@ namespace LaunchPad.View
 				</StackPanel>
 			</Grid>
 		</Grid>
+
+		<!-- ============ ALSÓ SÁV: mi van a készletben + a mostani döntések ============ -->
+		<Border Grid.Row="4" Margin="0,14,0,0" Padding="16,12" CornerRadius="10"
+				Background="{DynamicResource AppBackgroundPrimary}"
+				BorderBrush="{DynamicResource AppBorderColorSecondary}" BorderThickness="1">
+			<Grid>
+				<Grid.ColumnDefinitions>
+					<ColumnDefinition Width="3*"/>
+					<ColumnDefinition Width="28"/>
+					<ColumnDefinition Width="2*"/>
+				</Grid.ColumnDefinitions>
+
+				<StackPanel Grid.Column="0">
+					<TextBlock x:Name="PoolPreviewLabel" Text="IN THE POOL" Style="{StaticResource MiniLabel}" Margin="0,0,0,8"/>
+					<ItemsControl x:Name="PoolPreview" MinHeight="36" MaxHeight="40" ClipToBounds="True"
+								  ItemTemplate="{StaticResource PoolIconTemplate}">
+						<ItemsControl.ItemsPanel>
+							<ItemsPanelTemplate>
+								<WrapPanel/>
+							</ItemsPanelTemplate>
+						</ItemsControl.ItemsPanel>
+					</ItemsControl>
+				</StackPanel>
+
+				<Border Grid.Column="1" Width="1" HorizontalAlignment="Center"
+						Background="{DynamicResource AppBorderColorSecondary}"/>
+
+				<StackPanel Grid.Column="2">
+					<TextBlock Text="PICKED THIS SESSION" Style="{StaticResource MiniLabel}" Margin="0,0,0,8"/>
+					<Grid MinHeight="36">
+						<ItemsControl x:Name="RecentList" MaxHeight="64" ClipToBounds="True"
+									  ItemTemplate="{StaticResource RecentPickTemplate}">
+							<ItemsControl.ItemsPanel>
+								<ItemsPanelTemplate>
+									<WrapPanel/>
+								</ItemsPanelTemplate>
+							</ItemsControl.ItemsPanel>
+						</ItemsControl>
+						<TextBlock x:Name="RecentEmpty" Text="Nothing yet. Spin, swipe or roll!" FontSize="12" Opacity="0.55"
+								   VerticalAlignment="Center"/>
+					</Grid>
+				</StackPanel>
+			</Grid>
+		</Border>
 	</Grid>
 </UserControl>
 
@@ -12412,6 +12608,7 @@ namespace LaunchPad.View
 
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -12442,8 +12639,9 @@ namespace LaunchPad.View
 		// ---- kerék
 		private const double WheelCenter = 220;
 		private const double WheelRadius = 214;
-		private const double LabelInner = 72;
-		private const int WheelMaxGames = 10;
+
+		// Ennyi játékig kerül név a szeletekre; fölötte (pl. 80 játék) csak színes szeletek látszanak.
+		private const int MaxLabeledSegments = 40;
 
 		// ---- kocka
 		private const int RollTicks = 24;
@@ -12464,6 +12662,13 @@ namespace LaunchPad.View
 		private readonly Random _rng = new();
 		private readonly GameService _gameService = null!;
 		private readonly GameLauncher _launcher = null!;
+		private readonly SettingsService _settings = null!;
+
+		// "Picked this session": a legutóbbi döntések (csak amíg az app fut)
+		private const int HistorySize = 4;
+		private readonly ObservableCollection<Game> _history = new();
+
+		private enum PoolKind { All, Favourites, Recent, Never, Lately, Custom }
 
 		private bool _ready;
 
@@ -12505,6 +12710,8 @@ namespace LaunchPad.View
 
 			_gameService = App.ServiceProvider.GetRequiredService<GameService>();
 			_launcher = App.ServiceProvider.GetRequiredService<GameLauncher>();
+			_settings = App.ServiceProvider.GetRequiredService<SettingsService>();
+			RecentList.ItemsSource = _history;
 
 			Unloaded += (_, _) => StopRoll();
 
@@ -12516,25 +12723,57 @@ namespace LaunchPad.View
 		// KÉSZLET + MÓDOK
 		// -------------------------------------------------------------------
 
-		private List<Game> GetPool()
+		private PoolKind CurrentPool =>
+			PoolFav.IsChecked == true ? PoolKind.Favourites
+			: PoolRecent.IsChecked == true ? PoolKind.Recent
+			: PoolNever.IsChecked == true ? PoolKind.Never
+			: PoolLately.IsChecked == true ? PoolKind.Lately
+			: PoolCustom.IsChecked == true ? PoolKind.Custom
+			: PoolKind.All;
+
+		private List<Game> GetPool() => GetPool(CurrentPool);
+
+		/// <summary>A kiválasztott készlet MINDEN játéka (a kerékre is az összes kerül, nincs felső korlát).</summary>
+		private List<Game> GetPool(PoolKind kind)
 		{
-			IEnumerable<Game> games = _gameService.Games.Where(g => !g.IsExcluded && !g.IsDeleted);
+			var playable = _gameService.Games.Where(PickPools.IsPlayable);
 
-			if (PoolFav.IsChecked == true)
+			switch (kind)
 			{
-				games = games.Where(g => g.IsFavourite);
+				case PoolKind.Favourites:
+					return playable.Where(PickPools.IsFavourite).ToList();
+				case PoolKind.Recent:
+					return playable.Where(PickPools.IsRecent).ToList();
+				case PoolKind.Never:
+					return playable.Where(PickPools.IsNever).ToList();
+				case PoolKind.Lately:
+					return playable.Where(PickPools.IsNotLately).ToList();
+				case PoolKind.Custom:
+					var keys = new HashSet<string>(_settings.Current.PickCustomGamePaths, StringComparer.OrdinalIgnoreCase);
+					return playable.Where(g => keys.Contains(PickPools.KeyOf(g))).ToList();
+				default:
+					return playable.ToList();
 			}
-			else if (PoolNever.IsChecked == true)
-			{
-				games = games.Where(g => g.TotalPlaytimeSeconds == 0);
-			}
-			else if (PoolLately.IsChecked == true)
-			{
-				var limit = DateTime.UtcNow.AddDays(-30);
-				games = games.Where(g => g.LastPlayedUtc == null || g.LastPlayedUtc < limit);
-			}
+		}
 
-			return games.ToList();
+		private static string Describe(PoolKind kind) => kind switch
+		{
+			PoolKind.Favourites => "Every game you starred.",
+			PoolKind.Recent => $"Games you played in the last {PickPools.RecentDays} days.",
+			PoolKind.Never => "Games that have no session yet.",
+			PoolKind.Lately => $"Games you have not touched for {PickPools.LatelyDays}+ days, or never.",
+			PoolKind.Custom => "Your own hand-picked list. It is saved, so you only set it up once.",
+			_ => "Every game in your library.",
+		};
+
+		private void UpdatePoolCounts()
+		{
+			CountAll.Text = GetPool(PoolKind.All).Count.ToString();
+			CountFav.Text = GetPool(PoolKind.Favourites).Count.ToString();
+			CountRecent.Text = GetPool(PoolKind.Recent).Count.ToString();
+			CountNever.Text = GetPool(PoolKind.Never).Count.ToString();
+			CountLately.Text = GetPool(PoolKind.Lately).Count.ToString();
+			CountCustom.Text = GetPool(PoolKind.Custom).Count.ToString();
 		}
 
 		private void Mode_Checked(object sender, RoutedEventArgs e)
@@ -12547,20 +12786,62 @@ namespace LaunchPad.View
 			if (_ready) Rebuild();
 		}
 
+		private void EditPool_Click(object sender, RoutedEventArgs e)
+		{
+			var window = new PickPoolEditorWindow();
+			if (Window.GetWindow(this) is { IsVisible: true } owner)
+				window.Owner = owner;
+
+			if (window.ShowDialog() == true)
+				Rebuild();
+		}
+
+		/// <summary>Az "In the pool" sor: a készlet első játékai ikonként.</summary>
+		private void UpdatePreview(List<Game> pool)
+		{
+			PoolPreviewLabel.Text = $"IN THE POOL  ·  {pool.Count}";
+			PoolPreview.ItemsSource = pool
+				.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
+				.Take(24)
+				.ToList();
+		}
+
+		private void RememberPick(Game game)
+		{
+			_history.Remove(game);
+			_history.Insert(0, game);
+			while (_history.Count > HistorySize)
+				_history.RemoveAt(_history.Count - 1);
+
+			RecentEmpty.Visibility = _history.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+		}
+
 		/// <summary>Mód- vagy készletváltás után mindent újraépít.</summary>
 		private void Rebuild()
 		{
 			StopRoll();
 
+			var kind = CurrentPool;
 			bool wheel = ModeWheel.IsChecked == true;
 			bool swipe = ModeSwipe.IsChecked == true;
 			bool dice = ModeDice.IsChecked == true;
 
-			var pool = GetPool();
+			var pool = GetPool(kind);
+			UpdatePoolCounts();
+			UpdatePreview(pool);
+
+			PoolDescription.Text = Describe(kind);
+			EditPoolButton.Visibility = kind == PoolKind.Custom ? Visibility.Visible : Visibility.Collapsed;
 			PoolCountText.Text = pool.Count == 1 ? "1 game in the pool" : $"{pool.Count} games in the pool";
 
 			bool enough = pool.Count >= (swipe ? 1 : 2);
-			EmptyHint.Visibility = enough ? Visibility.Collapsed : Visibility.Visible;
+			EmptyBox.Visibility = enough ? Visibility.Collapsed : Visibility.Visible;
+			EmptyEditButton.Visibility = kind == PoolKind.Custom ? Visibility.Visible : Visibility.Collapsed;
+			EmptyHint.Text = kind == PoolKind.Custom
+				? (pool.Count == 0
+					? "Your custom list is empty. Add the games you want to pick from."
+					: "Add at least two games to your custom list to use the wheel or the dice.")
+				: "Not enough games here. Try another category.";
 
 			WheelDiceHost.Visibility = enough && !swipe ? Visibility.Visible : Visibility.Collapsed;
 			SwipeHost.Visibility = enough && swipe ? Visibility.Visible : Visibility.Collapsed;
@@ -12608,6 +12889,7 @@ namespace LaunchPad.View
 			}
 
 			_result = game;
+			RememberPick(game);
 			PopIn();
 			ResultKicker.Text = "YOUR PICK";
 			ResultActions.Visibility = Visibility.Visible;
@@ -12651,6 +12933,7 @@ namespace LaunchPad.View
 
 			_result.IsFavourite = !_result.IsFavourite;
 			UpdateFavButton();
+			UpdatePoolCounts();
 		}
 
 		private void Again_Click(object sender, RoutedEventArgs e)
@@ -12691,12 +12974,18 @@ namespace LaunchPad.View
 			_spinning = false;
 			SpinButton.IsEnabled = true;
 
-			_wheelGames = pool.OrderBy(_ => _rng.Next()).Take(WheelMaxGames).ToList();
+			// A készlet MINDEN játéka a keréken van, véletlen sorrendben.
+			_wheelGames = pool.OrderBy(_ => _rng.Next()).ToList();
 			int n = _wheelGames.Count;
 			if (n < 2) return;
 
 			double step = 360.0 / n;
-			double fontSize = n <= 6 ? 15 : 13;
+
+			// Sok szeletnél kisebb betű, később már név sincs (csak színes szeletek) és vékonyabb vonalak.
+			bool showLabels = n <= MaxLabeledSegments;
+			double fontSize = n <= 8 ? 15 : n <= 14 ? 13 : n <= 22 ? 11 : n <= 30 ? 9.5 : 8.5;
+			double labelInner = n <= 14 ? 72 : n <= 24 ? 82 : 96;
+			double lineWidth = n <= 24 ? 2 : n <= 60 ? 1 : 0.5;
 
 			// Külső gyűrű
 			var rim = new Ellipse { Width = 440, Height = 440, StrokeThickness = 6, Fill = Brushes.Transparent };
@@ -12716,7 +13005,7 @@ namespace LaunchPad.View
 				}
 				geometry.Freeze();
 
-				var segment = new Path { Data = geometry, StrokeThickness = 2 };
+				var segment = new Path { Data = geometry, StrokeThickness = lineWidth };
 				segment.SetResourceReference(Shape.FillProperty, "AppBackgroundPrimary");
 				segment.SetResourceReference(Shape.StrokeProperty, "AppBackgroundSecondary");
 				WheelCanvas.Children.Add(segment);
@@ -12726,15 +13015,16 @@ namespace LaunchPad.View
 				WheelCanvas.Children.Add(overlay);
 				_segmentOverlays.Add(overlay);
 
-				WheelCanvas.Children.Add(CreateLabel(_wheelGames[i].Name, (i + 0.5) * step, fontSize));
+				if (showLabels)
+					WheelCanvas.Children.Add(CreateLabel(_wheelGames[i].Name, (i + 0.5) * step, fontSize, labelInner));
 			}
 		}
 
 		/// <summary>A név a szelet közepén, sugárirányban fekszik; a bal oldalon megfordítjuk, hogy olvasható maradjon.</summary>
-		private static UIElement CreateLabel(string name, double centerAngle, double fontSize)
+		private static UIElement CreateLabel(string name, double centerAngle, double fontSize, double inner)
 		{
-			double width = WheelRadius - LabelInner - 14;
-			const double height = 22;
+			double width = WheelRadius - inner - 14;
+			double height = Math.Ceiling(fontSize * 1.7);
 			double direction = centerAngle - 90;          // WPF: 0° = jobbra, óramutató szerint
 			bool flipped = centerAngle > 180;
 
@@ -12758,12 +13048,12 @@ namespace LaunchPad.View
 			var transform = new TransformGroup();
 			if (flipped)
 			{
-				transform.Children.Add(new TranslateTransform(-(LabelInner + width), 0));
+				transform.Children.Add(new TranslateTransform(-(inner + width), 0));
 				transform.Children.Add(new RotateTransform(direction + 180, 0, height / 2));
 			}
 			else
 			{
-				transform.Children.Add(new TranslateTransform(LabelInner, 0));
+				transform.Children.Add(new TranslateTransform(inner, 0));
 				transform.Children.Add(new RotateTransform(direction, 0, height / 2));
 			}
 			holder.RenderTransform = transform;
@@ -13117,10 +13407,12 @@ namespace LaunchPad.View
 				{
 					case SwipeAction.Play:
 						SwipeStatus.Text = $"Launching {game.Name}...";
+						RememberPick(game);
 						_ = LaunchGameAsync(game);
 						break;
 					case SwipeAction.Favourite:
 						game.IsFavourite = true;
+						UpdatePoolCounts();
 						SwipeStatus.Text = $"{game.Name} is now in your favourites.";
 						break;
 					default:
@@ -13141,6 +13433,320 @@ namespace LaunchPad.View
 }
 
 
+===== View\PickPoolEditorWindow.xaml =====
+
+<Window x:Class="LaunchPad.View.PickPoolEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:helpers="clr-namespace:LaunchPad.Helpers"
+        Title="Custom list"
+        Width="780" Height="700"
+        MinWidth="640" MinHeight="460"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Icon="/Resources/Images/Lp_Ikon.png"
+        Background="{DynamicResource AppBackgroundSecondary}"
+        Foreground="{DynamicResource AppFontColorPrimary}"
+        FontFamily="{DynamicResource AppFontFamily}">
+	<Window.Resources>
+
+		<!-- Egy játék sora: kijelölve kiemelt háttér + akcentkeret -->
+		<Style x:Key="PoolRowBorder" TargetType="Border">
+			<Setter Property="Height" Value="52"/>
+			<Setter Property="CornerRadius" Value="8"/>
+			<Setter Property="Padding" Value="8,0,12,0"/>
+			<Setter Property="Margin" Value="0,0,4,4"/>
+			<Setter Property="Cursor" Value="Hand"/>
+			<Setter Property="BorderThickness" Value="1"/>
+			<Setter Property="BorderBrush" Value="Transparent"/>
+			<Setter Property="Background" Value="{DynamicResource AppBackgroundSecondary}"/>
+			<Style.Triggers>
+				<DataTrigger Binding="{Binding IsSelected}" Value="True">
+					<Setter Property="Background" Value="{DynamicResource AppSelectedMenuItemBackground}"/>
+					<Setter Property="BorderBrush" Value="{DynamicResource AppFontColorSecondary}"/>
+				</DataTrigger>
+			</Style.Triggers>
+		</Style>
+	</Window.Resources>
+
+	<Grid Margin="20">
+		<Grid.RowDefinitions>
+			<RowDefinition Height="Auto"/>
+			<RowDefinition Height="Auto"/>
+			<RowDefinition Height="Auto"/>
+			<RowDefinition Height="*"/>
+			<RowDefinition Height="Auto"/>
+		</Grid.RowDefinitions>
+
+		<!-- ===== Fejléc ===== -->
+		<StackPanel Grid.Row="0">
+			<TextBlock Text="Custom list" FontSize="22" FontWeight="SemiBold"
+					   Foreground="{DynamicResource AppFontColorPrimary}"/>
+			<TextBlock Text="Pick the games that go into the wheel, the swipe stack and the dice when Custom is selected. Fill the list quickly with the buttons, then add or remove single games with the switches."
+					   FontSize="12" Opacity="0.65" TextWrapping="Wrap" Margin="0,4,0,14"
+					   Foreground="{DynamicResource AppFontColorPrimary}"/>
+		</StackPanel>
+
+		<!-- ===== Gyors hozzáadás ===== -->
+		<StackPanel Grid.Row="1" Margin="0,0,0,6">
+			<TextBlock Text="QUICK ADD" FontSize="11" FontWeight="SemiBold" Opacity="0.55" Margin="0,0,0,8"
+					   Foreground="{DynamicResource AppFontColorPrimary}"/>
+			<WrapPanel>
+				<Button x:Name="AddFavButton" Content="Add all favourites" Style="{StaticResource AppOutlineButton}"
+						Margin="0,0,8,8" Click="AddFavourites_Click"/>
+				<Button x:Name="AddRecentButton" Content="Add recently played" Style="{StaticResource AppOutlineButton}"
+						Margin="0,0,8,8" Click="AddRecent_Click"/>
+				<Button Content="Add never played" Style="{StaticResource AppOutlineButton}"
+						Margin="0,0,8,8" Click="AddNever_Click"/>
+				<Button x:Name="AddLatelyButton" Content="Add not played lately" Style="{StaticResource AppOutlineButton}"
+						Margin="0,0,8,8" Click="AddLately_Click"/>
+				<Button Content="Add every game" Style="{StaticResource AppOutlineButton}"
+						Margin="0,0,8,8" Click="AddEvery_Click"/>
+				<Button Content="Clear list" Style="{StaticResource AppGhostButton}"
+						Margin="0,0,8,8" Click="Clear_Click"/>
+			</WrapPanel>
+		</StackPanel>
+
+		<!-- ===== Keresés + számláló ===== -->
+		<Grid Grid.Row="2" Margin="0,4,0,10">
+			<Grid.ColumnDefinitions>
+				<ColumnDefinition Width="*"/>
+				<ColumnDefinition Width="Auto"/>
+			</Grid.ColumnDefinitions>
+			<TextBox x:Name="SearchBox"
+					 Style="{StaticResource AppTextBox}"
+					 Height="34"
+					 helpers:TextBoxHelper.Placeholder="Search games..."
+					 TextChanged="SearchBox_TextChanged"/>
+			<TextBlock x:Name="CountText" Grid.Column="1" Margin="16,0,2,0" VerticalAlignment="Center"
+					   FontSize="13" FontWeight="SemiBold"
+					   Foreground="{DynamicResource AppFontColorSecondary}"/>
+		</Grid>
+
+		<!-- ===== Lista ===== -->
+		<Border Grid.Row="3" Style="{StaticResource AppCard}" Padding="6" Margin="0">
+			<ItemsControl x:Name="GameList"
+						  VirtualizingPanel.IsVirtualizing="True"
+						  VirtualizingPanel.ScrollUnit="Pixel"
+						  ScrollViewer.CanContentScroll="True">
+				<ItemsControl.Template>
+					<ControlTemplate TargetType="ItemsControl">
+						<ScrollViewer Focusable="False"
+									  CanContentScroll="True"
+									  VerticalScrollBarVisibility="Auto"
+									  HorizontalScrollBarVisibility="Disabled">
+							<ItemsPresenter/>
+						</ScrollViewer>
+					</ControlTemplate>
+				</ItemsControl.Template>
+				<ItemsControl.ItemsPanel>
+					<ItemsPanelTemplate>
+						<VirtualizingStackPanel/>
+					</ItemsPanelTemplate>
+				</ItemsControl.ItemsPanel>
+				<ItemsControl.ItemTemplate>
+					<DataTemplate>
+						<Border Style="{StaticResource PoolRowBorder}" MouseLeftButtonUp="Row_MouseLeftButtonUp">
+							<Grid>
+								<Grid.ColumnDefinitions>
+									<ColumnDefinition Width="Auto"/>
+									<ColumnDefinition Width="*"/>
+									<ColumnDefinition Width="Auto"/>
+								</Grid.ColumnDefinitions>
+
+								<Border Width="34" Height="34" CornerRadius="7" Padding="3" Margin="0,0,12,0"
+										Background="{DynamicResource AppBackgroundPrimary}">
+									<Image Source="{Binding Icon}" Stretch="Uniform"
+										   RenderOptions.BitmapScalingMode="HighQuality"/>
+								</Border>
+
+								<StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+									<TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
+											   Foreground="{DynamicResource AppFontColorPrimary}"
+											   TextTrimming="CharacterEllipsis"/>
+									<TextBlock Text="{Binding Caption}" FontSize="11" Opacity="0.6" Margin="0,2,0,0"
+											   Foreground="{DynamicResource AppFontColorPrimary}"
+											   TextTrimming="CharacterEllipsis"/>
+								</StackPanel>
+
+								<CheckBox Grid.Column="2" Style="{StaticResource AppToggleSwitch}" VerticalAlignment="Center"
+										  IsChecked="{Binding IsSelected, Mode=TwoWay}"/>
+							</Grid>
+						</Border>
+					</DataTemplate>
+				</ItemsControl.ItemTemplate>
+			</ItemsControl>
+		</Border>
+
+		<!-- ===== Gombok ===== -->
+		<StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+			<Button Content="Cancel" Style="{StaticResource AppGhostButton}" Width="100" Margin="0,0,8,0"
+					IsCancel="True" Click="Cancel_Click"/>
+			<Button Content="Save list" Style="{StaticResource AppPrimaryButton}" Width="120"
+					IsDefault="True" Click="Save_Click"/>
+		</StackPanel>
+	</Grid>
+</Window>
+
+
+===== View\PickPoolEditorWindow.xaml.cs =====
+
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using LaunchPad.Helpers;
+using LaunchPad.Model;
+using LaunchPad.Services;
+using LaunchPad.ViewModel;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace LaunchPad.View
+{
+	/// <summary>
+	/// A "What to play?" oldal Custom listájának szerkesztője (a Per-game behavior ablak mintájára).
+	/// Gyors hozzáadás gombok (kedvencek, nemrég játszott, ...) + játékonkénti kapcsoló.
+	/// A Mentés a Settings.json-ba írja a listát (AppSettings.PickCustomGamePaths), a Mégse eldobja a módosítást.
+	/// </summary>
+	public partial class PickPoolEditorWindow : Window
+	{
+		private readonly SettingsService _settings;
+		private readonly List<PoolGameRow> _rows;
+		private readonly ListCollectionView _view;
+		private bool _bulk;
+
+		public PickPoolEditorWindow()
+		{
+			InitializeComponent();
+
+			var gameService = App.ServiceProvider.GetRequiredService<GameService>();
+			_settings = App.ServiceProvider.GetRequiredService<SettingsService>();
+
+			var saved = new HashSet<string>(_settings.Current.PickCustomGamePaths, StringComparer.OrdinalIgnoreCase);
+
+			_rows = gameService.Games
+				.Where(PickPools.IsPlayable)
+				.Select(g => new PoolGameRow(g) { IsSelected = saved.Contains(PickPools.KeyOf(g)) })
+				.ToList();
+
+			foreach (var row in _rows)
+				row.PropertyChanged += (_, _) => UpdateCount();
+
+			_view = new ListCollectionView(_rows);
+			_view.SortDescriptions.Add(new SortDescription(nameof(PoolGameRow.Name), ListSortDirection.Ascending));
+			_view.Filter = item => item is PoolGameRow row && Matches(row);
+
+			GameList.ItemsSource = _view;
+
+			AddRecentButton.ToolTip = $"Games you played in the last {PickPools.RecentDays} days";
+			AddLatelyButton.ToolTip = $"Games not played for {PickPools.LatelyDays}+ days, or never";
+
+			UpdateCount();
+		}
+
+		private bool Matches(PoolGameRow row)
+		{
+			var text = SearchBox?.Text.Trim() ?? string.Empty;
+			if (text.Length == 0) return true;
+
+			return CultureInfo.CurrentCulture.CompareInfo.IndexOf(
+				row.Name ?? string.Empty, text,
+				CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+		}
+
+		private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => _view?.Refresh();
+
+		private void UpdateCount()
+		{
+			if (_bulk || _rows == null) return;
+
+			int selected = _rows.Count(r => r.IsSelected);
+			CountText.Text = $"{selected} of {_rows.Count} selected";
+		}
+
+		/// <summary>Egy sorra kattintva a kapcsoló átbillen (a kapcsolóra kattintás maga kezeli a saját eseményét).</summary>
+		private void Row_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+		{
+			if (sender is FrameworkElement { DataContext: PoolGameRow row })
+				row.IsSelected = !row.IsSelected;
+		}
+
+		// -------------------------------------------------------------------
+		// GYORS HOZZÁADÁS
+		// -------------------------------------------------------------------
+
+		private void AddWhere(Func<Game, bool> predicate)
+		{
+			_bulk = true;
+			try
+			{
+				foreach (var row in _rows.Where(r => predicate(r.Game)))
+					row.IsSelected = true;
+			}
+			finally
+			{
+				_bulk = false;
+			}
+
+			UpdateCount();
+		}
+
+		private void AddFavourites_Click(object sender, RoutedEventArgs e) => AddWhere(PickPools.IsFavourite);
+		private void AddRecent_Click(object sender, RoutedEventArgs e) => AddWhere(PickPools.IsRecent);
+		private void AddNever_Click(object sender, RoutedEventArgs e) => AddWhere(PickPools.IsNever);
+		private void AddLately_Click(object sender, RoutedEventArgs e) => AddWhere(PickPools.IsNotLately);
+		private void AddEvery_Click(object sender, RoutedEventArgs e) => AddWhere(_ => true);
+
+		private void Clear_Click(object sender, RoutedEventArgs e)
+		{
+			_bulk = true;
+			try
+			{
+				foreach (var row in _rows)
+					row.IsSelected = false;
+			}
+			finally
+			{
+				_bulk = false;
+			}
+
+			UpdateCount();
+		}
+
+		// -------------------------------------------------------------------
+		// MENTÉS / MÉGSE
+		// -------------------------------------------------------------------
+
+		private void Save_Click(object sender, RoutedEventArgs e)
+		{
+			var rowKeys = new HashSet<string>(_rows.Select(r => PickPools.KeyOf(r.Game)), StringComparer.OrdinalIgnoreCase);
+
+			var result = _rows
+				.Where(r => r.IsSelected)
+				.Select(r => PickPools.KeyOf(r.Game))
+				.Distinct(StringComparer.OrdinalIgnoreCase)
+				.ToList();
+
+			// Az épp nem elérhető (törölt / kizárt) játékok korábbi bejegyzései nem vesznek el.
+			result.AddRange(_settings.Current.PickCustomGamePaths.Where(p => !rowKeys.Contains(p)));
+
+			_settings.Current.PickCustomGamePaths = result;
+			_settings.Save();
+
+			DialogResult = true;
+		}
+
+		private void Cancel_Click(object sender, RoutedEventArgs e)
+		{
+			DialogResult = false;
+		}
+	}
+}
 
 
 ===== View\ScanProgressWindow.xaml =====
@@ -13310,9 +13916,6 @@ namespace LaunchPad.View
 
 ===== View\Settings.xaml =====
 
-
-
-
 <UserControl x:Class="LaunchPad.View.Settings"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -13452,6 +14055,23 @@ namespace LaunchPad.View
 							</StackPanel>
 							<CheckBox Grid.Column="1" Style="{StaticResource AppToggleSwitch}" VerticalAlignment="Center"
 									  IsChecked="{Binding MinimizeToTray}"/>
+						</Grid>
+					</Border>
+
+					<!-- Play = tray -->
+					<Border Style="{StaticResource SettingRow}">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<StackPanel Margin="0,0,16,0">
+								<TextBlock Text="Hide LaunchPad when a game starts" Style="{StaticResource RowTitle}"/>
+								<TextBlock Text="Pressing Play sends LaunchPad to the tray so the game gets the whole screen. Playtime tracking keeps running. Turn off to keep the window open."
+										   Style="{StaticResource RowDesc}"/>
+							</StackPanel>
+							<CheckBox Grid.Column="1" Style="{StaticResource AppToggleSwitch}" VerticalAlignment="Center"
+									  IsChecked="{Binding HideToTrayOnPlay}"/>
 						</Grid>
 					</Border>
 
@@ -13722,7 +14342,6 @@ namespace LaunchPad.View
 		</StackPanel>
 	</ScrollViewer>
 </UserControl>
-
 
 
 ===== View\Settings.xaml.cs =====
@@ -16257,9 +16876,42 @@ namespace LaunchPad.ViewModel
 }
 
 
+===== ViewModel\PoolGameRow.cs =====
+
+using System.Windows.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
+using LaunchPad.Model;
+
+namespace LaunchPad.ViewModel
+{
+	/// <summary>Egy sor a Custom lista szerkesztőjében: a játék + hogy benne van-e a listában.</summary>
+	public sealed class PoolGameRow : ObservableObject
+	{
+		private bool _isSelected;
+
+		public Game Game { get; }
+
+		public PoolGameRow(Game game)
+		{
+			Game = game;
+		}
+
+		public string Name => Game.Name;
+		public ImageSource? Icon => Game.Icon;
+
+		public string Caption =>
+			$"{Game.Platform}  ·  {(Game.TotalPlaytimeSeconds > 0 ? Game.TotalPlaytimeFormatted : "Never played")}";
+
+		public bool IsSelected
+		{
+			get => _isSelected;
+			set => SetProperty(ref _isSelected, value);
+		}
+	}
+}
+
+
 ===== ViewModel\SettingsViewModel.cs =====
-
-
 
 using System;
 using System.Collections.Generic;
@@ -16494,6 +17146,18 @@ namespace LaunchPad.ViewModel
 			{
 				if (S.MinimizeToTray == value) return;
 				S.MinimizeToTray = value;
+				_settings.Save();
+				OnPropertyChanged();
+			}
+		}
+
+		public bool HideToTrayOnPlay
+		{
+			get => S.HideToTrayOnPlay;
+			set
+			{
+				if (S.HideToTrayOnPlay == value) return;
+				S.HideToTrayOnPlay = value;
 				_settings.Save();
 				OnPropertyChanged();
 			}
@@ -16749,7 +17413,6 @@ namespace LaunchPad.ViewModel
 				MessageBoxButton.OK, MessageBoxImage.Warning);
 	}
 }
-
 
 
 ===== ViewModel\StatisticsViewModel.cs =====
