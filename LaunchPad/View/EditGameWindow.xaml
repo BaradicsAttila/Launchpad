@@ -48,34 +48,40 @@
 			<Setter Property="Margin" Value="0,0,6,6"/>
 			<Setter Property="Foreground" Value="{DynamicResource AppFontColorPrimary}"/>
 			<Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-			<Setter Property="Template">
-				<Setter.Value>
-					<ControlTemplate TargetType="RadioButton">
-						<Border x:Name="Chip"
-								CornerRadius="12"
-								Padding="12,5"
+		<Setter Property="Template">
+			<Setter.Value>
+				<ControlTemplate TargetType="RadioButton">
+					<Grid Background="Transparent">
+						<Border x:Name="Chip" CornerRadius="12"
 								Background="{DynamicResource AppBackgroundPrimary}"
 								BorderBrush="{DynamicResource AppTitlebarBackground}"
-								BorderThickness="1">
-							<TextBlock x:Name="Label"
-									   Text="{TemplateBinding Content}"
-									   FontSize="12"
+								BorderThickness="1"/>
+						<Border x:Name="HoverBd" CornerRadius="12" Opacity="0" IsHitTestVisible="False"
+								BorderBrush="{DynamicResource AppFontColorSecondary}" BorderThickness="1"/>
+						<Border x:Name="ActiveBd" CornerRadius="12" Opacity="0" IsHitTestVisible="False"
+								Background="{DynamicResource AppSelectedMenuItemBackground}"
+								BorderBrush="{DynamicResource AppFontColorSecondary}" BorderThickness="1"/>
+						<Grid Margin="13,6">
+							<TextBlock x:Name="Label" Text="{TemplateBinding Content}" FontSize="12"
 									   Foreground="{DynamicResource AppFontColorPrimary}"/>
-						</Border>
-						<ControlTemplate.Triggers>
-							<Trigger Property="IsMouseOver" Value="True">
-								<Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource AppFontColorSecondary}"/>
-							</Trigger>
-							<Trigger Property="IsChecked" Value="True">
-								<Setter TargetName="Chip" Property="Background" Value="{DynamicResource AppSelectedMenuItemBackground}"/>
-								<Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource AppFontColorSecondary}"/>
-								<Setter TargetName="Label" Property="Foreground" Value="{DynamicResource AppFontColorSecondary}"/>
-							</Trigger>
-						</ControlTemplate.Triggers>
-					</ControlTemplate>
-				</Setter.Value>
-			</Setter>
-		</Style>
+							<TextBlock x:Name="LabelActive" Text="{TemplateBinding Content}" FontSize="12" Opacity="0"
+									   Foreground="{DynamicResource AppFontColorSecondary}"/>
+						</Grid>
+					</Grid>
+					<ControlTemplate.Triggers>
+						<Trigger Property="IsMouseOver" Value="True">
+							<Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="HoverBd" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.18"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+							<Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="HoverBd" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+						</Trigger>
+						<Trigger Property="IsChecked" Value="True">
+							<Trigger.EnterActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="ActiveBd" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2"/><DoubleAnimation Storyboard.TargetName="Label" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/><DoubleAnimation Storyboard.TargetName="LabelActive" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.EnterActions>
+							<Trigger.ExitActions><BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="ActiveBd" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/><DoubleAnimation Storyboard.TargetName="Label" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.2"/><DoubleAnimation Storyboard.TargetName="LabelActive" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.2"/></Storyboard></BeginStoryboard></Trigger.ExitActions>
+						</Trigger>
+					</ControlTemplate.Triggers>
+				</ControlTemplate>
+			</Setter.Value>
+		</Setter>
+	</Style>
 
 		<!-- Gombok -->
 		<Style x:Key="DialogButton" TargetType="Button">
@@ -166,3 +172,5 @@
 		</StackPanel>
 	</StackPanel>
 </Window>
+
+

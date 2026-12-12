@@ -1,6 +1,3 @@
-﻿
-
-
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -41,6 +38,9 @@ namespace LaunchPad
 		protected override async void OnStartup(StartupEventArgs e)
 		{
 			base.OnStartup(e);
+
+			// Minden gomb kap egy "lenyomás" animációt (kicsit összemegy, majd visszapattan).
+			PressEffect.Register();
 
 			// Amig a vegleges MainWindow meg nem jelenik, ne alljon le az app csak
 			// azert, mert kozben (pl. a progressWindow.Close() es a mainWindow.Show()
@@ -439,4 +439,6 @@ namespace LaunchPad
 		}
 	}
 }
+
+
 

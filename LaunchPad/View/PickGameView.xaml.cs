@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -11,6 +11,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using LaunchPad.Helpers;
 using LaunchPad.Model;
 using LaunchPad.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -83,6 +84,9 @@ namespace LaunchPad.View
 		public PickGameView()
 		{
 			InitializeComponent();
+
+			// A Wheel / Swipe / Dice választó háttere átúszik a kiválasztott gombra.
+			SlideIndicator.Attach(ModeHost, ModeThumb, new[] { ModeWheel, ModeSwipe, ModeDice });
 
 			// A tervezőben (Visual Studio designer) nincs DI konténer.
 			if (DesignerProperties.GetIsInDesignMode(this)) return;
@@ -192,11 +196,23 @@ namespace LaunchPad.View
 			}
 
 			_result = game;
+			PopIn();
 			ResultKicker.Text = "YOUR PICK";
 			ResultActions.Visibility = Visibility.Visible;
 			RollButton.Visibility = Visibility.Collapsed;
 			AgainButton.Content = ModeWheel.IsChecked == true ? "Spin again" : "Roll again";
 			UpdateFavButton();
+		}
+
+		/// <summary>A végleges találat kis "felugró" animációval jelenik meg.</summary>
+		private void PopIn()
+		{
+			var duration = TimeSpan.FromMilliseconds(380);
+			var ease = new BackEase { Amplitude = 0.4, EasingMode = EasingMode.EaseOut };
+
+			ResultScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.86, 1, duration) { EasingFunction = ease });
+			ResultScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.86, 1, duration) { EasingFunction = ease });
+			ResultBody.BeginAnimation(OpacityProperty, new DoubleAnimation(0.2, 1, TimeSpan.FromMilliseconds(250)));
 		}
 
 		private static string DescribeGame(Game game)
@@ -268,7 +284,6 @@ namespace LaunchPad.View
 			if (n < 2) return;
 
 			double step = 360.0 / n;
-			double[] shades = { 0.30, 0.52, 0.40 };   // 3 árnyalat: páratlan számú szeletnél sem lesz két egyforma egymás mellett
 			double fontSize = n <= 6 ? 15 : 13;
 
 			// Külső gyűrű
@@ -294,7 +309,7 @@ namespace LaunchPad.View
 				segment.SetResourceReference(Shape.StrokeProperty, "AppBackgroundSecondary");
 				WheelCanvas.Children.Add(segment);
 
-				var overlay = new Path { Data = geometry, Opacity = shades[i % 3], IsHitTestVisible = false };
+				var overlay = new Path { Data = geometry, Opacity = ShadeFor(i, n), IsHitTestVisible = false };
 				overlay.SetResourceReference(Shape.FillProperty, "AppFontColorSecondary");
 				WheelCanvas.Children.Add(overlay);
 				_segmentOverlays.Add(overlay);
@@ -399,9 +414,18 @@ namespace LaunchPad.View
 
 		private void RestoreShades()
 		{
-			double[] shades = { 0.30, 0.52, 0.40 };
 			for (int i = 0; i < _segmentOverlays.Count; i++)
-				_segmentOverlays[i].Opacity = shades[i % 3];
+				_segmentOverlays[i].Opacity = ShadeFor(i, _segmentOverlays.Count);
+		}
+
+		private static readonly double[] Shades = { 0.26, 0.44, 0.35 };
+
+		/// <summary>Két árnyalat váltakozik; páratlan szeletszámnál az utolsó egy harmadikat kap, így sosem lesz két egyforma egymás mellett.</summary>
+		private static double ShadeFor(int index, int count)
+		{
+			int slot = index % 2;
+			if (count % 2 == 1 && index == count - 1) slot = 2;
+			return Shades[slot];
 		}
 
 		// -------------------------------------------------------------------
@@ -703,3 +727,5 @@ namespace LaunchPad.View
 		}
 	}
 }
+
+

@@ -1,10 +1,11 @@
-﻿<UserControl x:Class="LaunchPad.View.TitleBar"
+<UserControl x:Class="LaunchPad.View.TitleBar"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:local="clr-namespace:LaunchPad.View"
 			 xmlns:vm ="clr-namespace:LaunchPad.ViewModel"
+			 xmlns:helpers="clr-namespace:LaunchPad.Helpers"
              mc:Ignorable="d" 
              d:DesignHeight="45" d:DesignWidth="1920">
 	<UserControl.DataContext>
@@ -67,6 +68,7 @@
 
 		<Button
 			Style="{StaticResource NoHoverButtonStyle}"
+			helpers:PressEffect.IsEnabled="False"
 			Width="auto"
 			Height="45"
 			Panel.ZIndex="1"
@@ -119,3 +121,5 @@
             Content=""/>
     </Grid>
 </UserControl>
+
+
