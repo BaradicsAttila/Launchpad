@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -100,6 +100,7 @@ namespace LaunchPad
 			services.AddSingleton<GameModeService>();
 			services.AddSingleton<GameLauncher>();
 			services.AddSingleton<NowPlayingViewModel>();
+			services.AddSingleton<UpdateService>();
 			services.AddSingleton<TrayService>();
 			services.AddTransient<HomeViewModel>();
 			services.AddTransient<LibraryViewModel>();
@@ -220,6 +221,9 @@ namespace LaunchPad
 
 			ShutdownMode = ShutdownMode.OnMainWindowClose;
 			_startupFinished = true;
+
+			// Frissítés-ellenőrzés a háttérben (csak a telepített verzióban csinál bármit, fejlesztés közben nem).
+			_serviceProvider.GetRequiredService<UpdateService>().StartAutoCheck();
 
 			// Csendes indításnál nem melegítünk elő: nem akarunk memóriát foglalni egy láthatatlan appnak.
 			if (!startHidden)

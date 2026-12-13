@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -44,6 +45,7 @@ namespace LaunchPad.ViewModel
 		private readonly GameService _gameService;
 		private readonly GameStorage _storage;
 		private readonly GameInstallWatcher _installWatcher;
+		private readonly UpdateService _updates;
 
 		public ThemePickerViewModel ThemePicker { get; }
 		public ObservableCollection<FontOption> FontChoices { get; } = new();
@@ -53,12 +55,14 @@ namespace LaunchPad.ViewModel
 			SettingsService settingsService,
 			GameService gameService,
 			GameStorage storage,
-			GameInstallWatcher installWatcher)
+			GameInstallWatcher installWatcher,
+			UpdateService updates)
 		{
 			_settings = settingsService;
 			_gameService = gameService;
 			_storage = storage;
 			_installWatcher = installWatcher;
+			_updates = updates;
 
 			ThemePicker = new ThemePickerViewModel(settingsService);
 
@@ -66,6 +70,8 @@ namespace LaunchPad.ViewModel
 			ReloadFolders();
 			CustomGameFolders.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasNoFolders));
 			BuildGameModes();
+			// Gyenge feliratkozás: a Settings nézet minden megnyitáskor új VM-et kap, ez így nem tartja életben a régieket.
+			PropertyChangedEventManager.AddHandler(_updates, OnUpdatesChanged, string.Empty);
 		}
 
 		private AppSettings S => _settings.Current;
@@ -485,9 +491,57 @@ namespace LaunchPad.ViewModel
 		// -------------------------------------------------------------------
 
 		public string VersionText =>
-			$"LaunchPad v{Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0"}";
+			$"LaunchPad v{_updates.CurrentVersionText}";
 
 		public string DataFolderPath => _storage.DataFolderPath;
+
+		// -------------------------------------------------------------------
+		// FRISSÍTÉSEK
+		// -------------------------------------------------------------------
+
+		public bool AutoCheckForUpdates
+		{
+			get => S.AutoCheckForUpdates;
+			set
+			{
+				if (S.AutoCheckForUpdates == value) return;
+				S.AutoCheckForUpdates = value;
+				_settings.Save();
+				OnPropertyChanged();
+			}
+		}
+
+		public string UpdateStatusText => _updates.StatusText;
+
+		public string UpdateButtonText => _updates.State switch
+		{
+			UpdateState.ReadyToRestart => "Restart & update",
+			UpdateState.Checking => "Checking...",
+			UpdateState.Downloading => "Downloading...",
+			_ => "Check for updates",
+		};
+
+		private bool CanRunUpdateAction() => _updates.State is not
+			(UpdateState.Checking or UpdateState.Downloading or UpdateState.NotInstalled or UpdateState.NotConfigured);
+
+		[RelayCommand(CanExecute = nameof(CanRunUpdateAction))]
+		private async Task UpdateAction()
+		{
+			if (_updates.State == UpdateState.ReadyToRestart)
+			{
+				_updates.ApplyAndRestart();
+				return;
+			}
+
+			await _updates.CheckAsync();
+		}
+
+		private void OnUpdatesChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			OnPropertyChanged(nameof(UpdateStatusText));
+			OnPropertyChanged(nameof(UpdateButtonText));
+			UpdateActionCommand.NotifyCanExecuteChanged();
+		}
 
 		private static bool Confirm(string text) =>
 			MessageBox.Show(Application.Current.MainWindow, text, "LaunchPad",

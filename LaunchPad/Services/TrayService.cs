@@ -1,6 +1,6 @@
-﻿
-using System;
+﻿using System;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -26,17 +26,20 @@ namespace LaunchPad.Services
 	{
 		private readonly SettingsService _settings;
 		private readonly NowPlayingViewModel _nowPlaying;
+		private readonly UpdateService _updates;
 
 		private TaskbarIcon? _icon;
 		private System.Drawing.Icon? _trayIcon;
 		private ContextMenu? _menu;
 		private bool _refreshQueued;
 		private bool _disposed;
+		private UpdateState _lastUpdateState;
 
-		public TrayService(SettingsService settings, NowPlayingViewModel nowPlaying)
+		public TrayService(SettingsService settings, NowPlayingViewModel nowPlaying, UpdateService updates)
 		{
 			_settings = settings;
 			_nowPlaying = nowPlaying;
+			_updates = updates;
 		}
 
 		/// <summary>A UI szálról hívandó (App.StartAsync).</summary>
@@ -77,6 +80,7 @@ namespace LaunchPad.Services
 			_icon.ForceCreate(enablesEfficiencyMode: false);
 
 			_nowPlaying.RunningGames.CollectionChanged += OnListChanged;
+			_updates.PropertyChanged += OnUpdatesChanged;
 
 			Refresh();
 		}
@@ -159,6 +163,28 @@ namespace LaunchPad.Services
 
 		private void OnListChanged(object? sender, NotifyCollectionChangedEventArgs e) => QueueRefresh();
 
+		/// <summary>Az UpdateService állapota változott: csak akkor frissítjük a menüt, ha tényleg más lett az állapot.</summary>
+		private void OnUpdatesChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			var state = _updates.State;
+			if (state == _lastUpdateState) return;
+			_lastUpdateState = state;
+
+			QueueRefresh();
+
+			// Ha az ablak nem látszik (tray), egy buborék szól, hogy kész a frissítés.
+			if (state == UpdateState.ReadyToRestart && Application.Current.MainWindow is not { IsVisible: true })
+			{
+				try
+				{
+					_icon?.ShowNotification(
+						"LaunchPad update ready",
+						$"Version {_updates.LatestVersion} is downloaded. Right-click the tray icon and choose Restart to update, or it installs the next time you start LaunchPad.");
+				}
+				catch { /* a buborék csak extra */ }
+			}
+		}
+
 		private void QueueRefresh()
 		{
 			if (_refreshQueued || _disposed) return;
@@ -180,6 +206,8 @@ namespace LaunchPad.Services
 			_menu.Items.Clear();
 			_menu.Items.Add(CreateStatusHeader(running));
 			_menu.Items.Add(CreateSeparator());
+			if (_updates.State == UpdateState.ReadyToRestart)
+				_menu.Items.Add(CreateItem($"Restart to update to v{_updates.LatestVersion}", _updates.ApplyAndRestart));
 			_menu.Items.Add(CreateItem("Open LaunchPad", OpenMainWindow, bold: true));
 			_menu.Items.Add(CreateItem("Exit", ExitApplication));
 
@@ -267,6 +295,7 @@ namespace LaunchPad.Services
 			_disposed = true;
 
 			_nowPlaying.RunningGames.CollectionChanged -= OnListChanged;
+			_updates.PropertyChanged -= OnUpdatesChanged;
 
 			try { _icon?.Dispose(); } catch { }
 			_icon = null;

@@ -1,4 +1,4 @@
-<UserControl x:Class="LaunchPad.View.Settings"
+﻿<UserControl x:Class="LaunchPad.View.Settings"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -407,6 +407,48 @@
 							</StackPanel>
 							<Button Grid.Column="1" Style="{StaticResource AppDangerButton}" Content="Reset library..."
 									VerticalAlignment="Center" Command="{Binding ResetLibraryCommand}"/>
+						</Grid>
+					</Border>
+				</StackPanel>
+			</Border>
+
+			<!-- ============================ UPDATES ============================ -->
+			<Border Style="{StaticResource AppCard}">
+				<StackPanel>
+					<TextBlock Text="Updates" Style="{StaticResource SectionTitle}"/>
+					<TextBlock Text="LaunchPad downloads new versions in the background. Your games, playtime and settings are kept."
+										 Style="{StaticResource SectionDesc}"/>
+
+					<Border Style="{StaticResource SettingRow}">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<StackPanel Margin="0,0,16,0">
+								<TextBlock Text="Software update" Style="{StaticResource RowTitle}"/>
+								<TextBlock Text="{Binding UpdateStatusText}" Style="{StaticResource RowDesc}"/>
+							</StackPanel>
+							<Button Grid.Column="1" Style="{StaticResource AppOutlineButton}"
+											Content="{Binding UpdateButtonText}"
+											VerticalAlignment="Center"
+											Command="{Binding UpdateActionCommand}"/>
+						</Grid>
+					</Border>
+
+					<Border Style="{StaticResource SettingRow}">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<StackPanel Margin="0,0,16,0">
+								<TextBlock Text="Check for updates automatically" Style="{StaticResource RowTitle}"/>
+								<TextBlock Text="Looks for a new version shortly after LaunchPad starts, then every few hours. A downloaded update is installed when you restart."
+													 Style="{StaticResource RowDesc}"/>
+							</StackPanel>
+							<CheckBox Grid.Column="1" Style="{StaticResource AppToggleSwitch}" VerticalAlignment="Center"
+												IsChecked="{Binding AutoCheckForUpdates}"/>
 						</Grid>
 					</Border>
 				</StackPanel>

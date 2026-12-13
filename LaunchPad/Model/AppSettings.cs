@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
@@ -69,6 +69,9 @@ namespace LaunchPad.Model
 
 		/// <summary>Indításkor újraolvassa a launcherek (Steam, Epic, ...) könyvtárát.</summary>
 		public bool ScanOnStartup { get; set; } = true;
+
+		/// <summary>Háttérben ellenőrzi és letölti az új verziót (indításkor, majd 6 óránként).</summary>
+		public bool AutoCheckForUpdates { get; set; } = true;
 
 		/// <summary>Az első indításkori beállító ablak (téma, tray, Windows-indítás) már lement.</summary>
 		public bool InitialSetupCompleted { get; set; }

@@ -1,5 +1,4 @@
-﻿
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <ApplicationIcon>Resources\Images\Lp_Ikon.ico</ApplicationIcon>
@@ -9,6 +8,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <StartupObject>LaunchPad.Program</StartupObject>
+    <Version>1.0.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,6 +29,7 @@
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="H.NotifyIcon.Wpf" Version="2.3.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.10" />
+    <PackageReference Include="Velopack" Version="0.0.*" />
   </ItemGroup>
 
   <ItemGroup>
@@ -61,5 +63,3 @@
     <None Include="View\LeftMenu_NowPlaying_snippet.xaml" />
   </ItemGroup>
 </Project>
-
-
