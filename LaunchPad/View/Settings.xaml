@@ -140,21 +140,18 @@
 						</Grid>
 					</Border>
 
-					<!-- Play = tray -->
+					<!-- Mi legyen az ablakkal, amikor elindul egy játék -->
 					<Border Style="{StaticResource SettingRow}">
-						<Grid>
-							<Grid.ColumnDefinitions>
-								<ColumnDefinition Width="*"/>
-								<ColumnDefinition Width="Auto"/>
-							</Grid.ColumnDefinitions>
-							<StackPanel Margin="0,0,16,0">
-								<TextBlock Text="Hide LaunchPad when a game starts" Style="{StaticResource RowTitle}"/>
-								<TextBlock Text="Pressing Play sends LaunchPad to the tray so the game gets the whole screen. Playtime tracking keeps running. Turn off to keep the window open."
-										   Style="{StaticResource RowDesc}"/>
-							</StackPanel>
-							<CheckBox Grid.Column="1" Style="{StaticResource AppToggleSwitch}" VerticalAlignment="Center"
-									  IsChecked="{Binding HideToTrayOnPlay}"/>
-						</Grid>
+						<StackPanel>
+							<TextBlock Text="When a game starts" Style="{StaticResource RowTitle}"/>
+							<TextBlock Text="What LaunchPad does with its window after you press Play. Playtime tracking keeps running in every case."
+									   Style="{StaticResource RowDesc}"/>
+							<WrapPanel Margin="0,10,0,0">
+								<RadioButton GroupName="PlayWindow" Style="{StaticResource AppChipRadio}" Content="Just launch the game" IsChecked="{Binding PlayKeepOpen}"/>
+								<RadioButton GroupName="PlayWindow" Style="{StaticResource AppChipRadio}" Content="Launch and hide to tray" IsChecked="{Binding PlayHideToTray}"/>
+								<RadioButton GroupName="PlayWindow" Style="{StaticResource AppChipRadio}" Content="Hide, then reopen when the game closes" IsChecked="{Binding PlayHideAndRestore}"/>
+							</WrapPanel>
+						</StackPanel>
 					</Border>
 
 					<!-- Kezdőoldal -->

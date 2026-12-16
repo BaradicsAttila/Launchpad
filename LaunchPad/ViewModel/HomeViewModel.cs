@@ -334,6 +334,9 @@ namespace LaunchPad.ViewModel
 			int totalSeconds = games.Sum(g => g.TotalPlaytimeSeconds);
 			int playedCount = games.Count(g => g.TotalPlaytimeSeconds > 0);
 			int neverPlayed = games.Count(g => g.TotalPlaytimeSeconds == 0 && !g.IsDeleted);
+
+			// A "LIBRARY" csempe csak a ténylegesen meglévő játékokat számolja (a törölteket / kizártakat nem).
+			int installedCount = games.Count(g => !g.IsDeleted);
 			int weekSeconds = games.Sum(g => g.LastWeekPlaytimeSeconds);
 
 			// --- streak: egymást követő napok, amikor volt játék
@@ -377,7 +380,7 @@ namespace LaunchPad.ViewModel
 					bestStreak > 0 ? $"best: {Plural(bestStreak, "day")}" : "Play today to start one"),
 				new("MOST PLAYED", top?.Name ?? "—",
 					top != null ? Game.FormatDuration(top.TotalPlaytimeSeconds) + " in total" : "No playtime yet"),
-				new("LIBRARY", Plural(games.Count, "game"),
+				new("LIBRARY", Plural(installedCount, "game"),
 					neverPlayed == 0 ? "You've tried them all" : $"{neverPlayed} never played"),
 			});
 

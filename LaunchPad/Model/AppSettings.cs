@@ -15,6 +15,17 @@ namespace LaunchPad.Model
 		Tray
 	}
 
+	/// <summary>Mi történjen a LaunchPad ablakával, amikor a Play gombbal elindítasz egy játékot.</summary>
+	public enum GamePlayWindowBehavior
+	{
+		/// <summary>Csak indítsa a játékot, az ablak nyitva marad.</summary>
+		KeepOpen,
+		/// <summary>Indítás után az ablak a tálcára (tray) kerül, és ott marad.</summary>
+		HideToTray,
+		/// <summary>Indítás után az ablak a tálcára kerül, és a játék bezárásakor visszanyílik.</summary>
+		HideAndRestore
+	}
+
 	public class AppSettings
 	{
 		public string FontFamily { get; set; } = "Segoe UI";
@@ -61,8 +72,16 @@ namespace LaunchPad.Model
 		/// <summary>A minimize gomb a tálcára (tray) küldi az appot a tálca gomb helyett.</summary>
 		public bool MinimizeToTray { get; set; }
 
-		/// <summary>A Play gomb után a LaunchPad ablaka a tálcára (tray) kerül, hogy a játék kapja a képernyőt. Alapból be van kapcsolva.</summary>
-		public bool HideToTrayOnPlay { get; set; } = true;
+		/// <summary>Mi történjen az ablakkal a Play gomb után. Alapból a tálcára kerül (mint a régi kapcsoló bekapcsolt állapota).</summary>
+		[JsonConverter(typeof(JsonStringEnumConverter))]
+		public GamePlayWindowBehavior PlayWindowBehavior { get; set; } = GamePlayWindowBehavior.HideToTray;
+
+		/// <summary>
+		/// RÉGI kapcsoló (igen/nem). Csak a régi Settings.json beolvasásához maradt meg: a SettingsService
+		/// átviszi a PlayWindowBehavior-ba, majd null-ra állítja, így az új fájlokba már nem íródik ki.
+		/// </summary>
+		[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+		public bool? HideToTrayOnPlay { get; set; }
 
 		/// <summary>Melyik oldal nyíljon meg induláskor: Home / Library / Statistics.</summary>
 		public string DefaultPage { get; set; } = "Home";

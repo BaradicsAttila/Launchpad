@@ -1,5 +1,4 @@
-﻿
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -55,6 +54,10 @@ namespace LaunchPad.View
 				Filter = "Images and executables|*.png;*.jpg;*.jpeg;*.bmp;*.ico;*.exe|All files|*.*",
 				CheckFileExists = true
 			};
+
+			// Az ikon általában a játék exe-je mellett van: ott nyílik meg a választó.
+			var startFolder = PathHelper.FindExistingFolder(_game.Source);
+			if (startFolder != null) dialog.InitialDirectory = startFolder;
 
 			if (dialog.ShowDialog(this) != true) return;
 

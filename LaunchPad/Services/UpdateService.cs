@@ -38,7 +38,7 @@ namespace LaunchPad.Services
 	public sealed class UpdateService : ObservableObject
 	{
 		// !!! ÁLLÍTSD ÁT a saját GitHub repód címére (a kiadásokat ide töltöd fel a vpk upload-dal).
-		public const string GitHubRepoUrl = "https://github.com/NEVED/REPO";
+		public const string GitHubRepoUrl = "https://github.com/BaradicsAttila/Launchpad";
 
 		private const string PlaceholderMarker = "NEVED/REPO";
 

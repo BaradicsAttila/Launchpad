@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 
@@ -67,6 +67,29 @@ namespace LaunchPad.Helpers
 			if (TooBroadRoots.Contains(dir)) return null;
 
 			return dir;
+		}
+
+		/// <summary>
+		/// A fájl mappája, vagy ha az már nem létezik, a legközelebbi létező szülőmappa.
+		/// Null, ha semmi sem található (pl. lecsatolt meghajtó). Fájlválasztók kezdőmappájának.
+		/// </summary>
+		public static string? FindExistingFolder(string? file)
+		{
+			var full = NormalizeFile(file);
+			if (full == null) return null;
+
+			try
+			{
+				var dir = Path.GetDirectoryName(full);
+				while (!string.IsNullOrEmpty(dir))
+				{
+					if (Directory.Exists(dir)) return dir;
+					dir = Path.GetDirectoryName(dir);
+				}
+			}
+			catch { }
+
+			return null;
 		}
 
 		public static bool IsUnderDirectory(string? directory, string? file)

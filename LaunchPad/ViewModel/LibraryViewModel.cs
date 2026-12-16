@@ -1,5 +1,5 @@
-﻿
-using System;
+﻿using System;
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -61,6 +61,12 @@ namespace LaunchPad.ViewModel
 
 		public bool HasSearchText => !string.IsNullOrEmpty(SearchText);
 
+		/// <summary>
+		/// A ténylegesen meglévő játékok száma (a törölt és a kizárt nem számít), a szűrőtől és a keresőtől függetlenül.
+		/// Ez látszik a Library fejlécében, és ugyanezt mutatja a Home "LIBRARY" csempéje is.
+		/// </summary>
+		public int InstalledGamesCount => _gameService.Games.Count(g => !g.IsDeleted && !g.IsExcluded);
+
 		public string SortDirectionTooltip => SelectedSortIndex switch
 		{
 			SortPlaytime => SortDescending ? "Most played first (click to reverse)" : "Least played first (click to reverse)",
@@ -92,6 +98,11 @@ namespace LaunchPad.ViewModel
 
 			ShowFilter.Changed += (_, _) => Games.Refresh();
 			SourceFilter.Changed += (_, _) => Games.Refresh();
+
+			// A fejléc száma akkor frissül, ha egy játék törölt / kizárt lesz, vagy bekerül / kikerül a könyvtárból.
+			foreach (var game in _gameService.Games)
+				game.PropertyChanged += OnGameChanged;
+			_gameService.Games.CollectionChanged += OnGamesCollectionChanged;
 		}
 
 		// -------------------------------------------------------------------
@@ -114,6 +125,29 @@ namespace LaunchPad.ViewModel
 			}
 
 			Games.Filter = null;
+
+			_gameService.Games.CollectionChanged -= OnGamesCollectionChanged;
+			foreach (var game in _gameService.Games)
+				game.PropertyChanged -= OnGameChanged;
+		}
+
+		private void OnGameChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName == nameof(Game.IsDeleted) || e.PropertyName == nameof(Game.IsExcluded))
+				OnPropertyChanged(nameof(InstalledGamesCount));
+		}
+
+		private void OnGamesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+		{
+			if (e.NewItems != null)
+				foreach (Game game in e.NewItems)
+					game.PropertyChanged += OnGameChanged;
+
+			if (e.OldItems != null)
+				foreach (Game game in e.OldItems)
+					game.PropertyChanged -= OnGameChanged;
+
+			OnPropertyChanged(nameof(InstalledGamesCount));
 		}
 
 		private void EnableLiveShaping()
@@ -315,16 +349,11 @@ namespace LaunchPad.ViewModel
 		{
 			if (game == null) return;
 
-			var dialog = new Microsoft.Win32.OpenFileDialog
-			{
-				Title = "Select the executable to launch for this game",
-				Filter = "Executable files (*.exe)|*.exe",
-				CheckFileExists = true
-			};
+			// A választó a jelenlegi exe mappájában nyílik meg.
+			var path = ExePicker.Pick(game, Application.Current.MainWindow);
+			if (path == null) return;
 
-			if (dialog.ShowDialog() != true) return;
-
-			_gameService.ChangeGameExecutable(game, dialog.FileName);
+			_gameService.ChangeGameExecutable(game, path);
 		}
 
 		/// <summary>

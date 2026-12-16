@@ -1,7 +1,4 @@
-﻿
-
-
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
@@ -69,6 +66,13 @@ namespace LaunchPad.Model
 		/// </summary>
 		[ObservableProperty]
 		private string? customIconPath;
+
+		/// <summary>
+		/// Igaz, ha a felhasználó már jóváhagyta ennek a játéknak az exe-jét (az első indításkor felugró ablakban,
+		/// vagy a "Change exe path" menüponttal). A már játszott játékoknál induláskor magától igaz lesz.
+		/// </summary>
+		[ObservableProperty]
+		private bool exeConfirmed;
 
 		/// <summary>
 		/// A LaunchPad telepítése ELŐTT összegyűlt játékidő (másodpercben). A követett sessionök mellé számít,

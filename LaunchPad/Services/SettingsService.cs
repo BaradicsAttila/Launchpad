@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Windows;
 using System.Windows.Media;
 using LaunchPad.Helpers;
@@ -15,8 +15,24 @@ namespace LaunchPad.Services
 		{
 			_storage = storage;
 			Current = _storage.LoadSettings();
+			MigrateLegacySettings();
 			NormalizeTheme();
 			Apply(Current);
+		}
+
+		/// <summary>
+		/// A régi "Hide LaunchPad when a game starts" kapcsoló (igen/nem) átvitele az új 3 állású beállításba.
+		/// Igen -> HideToTray, nem -> KeepOpen. Egyszer fut le: utána a régi mező null, és ki sem íródik.
+		/// </summary>
+		private void MigrateLegacySettings()
+		{
+			if (Current.HideToTrayOnPlay is not bool legacy) return;
+
+			Current.PlayWindowBehavior = legacy ? GamePlayWindowBehavior.HideToTray : GamePlayWindowBehavior.KeepOpen;
+			Current.HideToTrayOnPlay = null;
+
+			try { Save(); }
+			catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"[SettingsService] Migráció mentése: {ex.Message}"); }
 		}
 
 		/// <summary>

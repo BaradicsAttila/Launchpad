@@ -242,16 +242,20 @@ namespace LaunchPad.ViewModel
 			}
 		}
 
-		public bool HideToTrayOnPlay
+		public bool PlayKeepOpen { get => S.PlayWindowBehavior == GamePlayWindowBehavior.KeepOpen; set { if (value) SetPlayBehavior(GamePlayWindowBehavior.KeepOpen); } }
+		public bool PlayHideToTray { get => S.PlayWindowBehavior == GamePlayWindowBehavior.HideToTray; set { if (value) SetPlayBehavior(GamePlayWindowBehavior.HideToTray); } }
+		public bool PlayHideAndRestore { get => S.PlayWindowBehavior == GamePlayWindowBehavior.HideAndRestore; set { if (value) SetPlayBehavior(GamePlayWindowBehavior.HideAndRestore); } }
+
+		private void SetPlayBehavior(GamePlayWindowBehavior behavior)
 		{
-			get => S.HideToTrayOnPlay;
-			set
-			{
-				if (S.HideToTrayOnPlay == value) return;
-				S.HideToTrayOnPlay = value;
-				_settings.Save();
-				OnPropertyChanged();
-			}
+			if (S.PlayWindowBehavior == behavior) return;
+
+			S.PlayWindowBehavior = behavior;
+			_settings.Save();
+
+			OnPropertyChanged(nameof(PlayKeepOpen));
+			OnPropertyChanged(nameof(PlayHideToTray));
+			OnPropertyChanged(nameof(PlayHideAndRestore));
 		}
 
 		public bool ScanOnStartup

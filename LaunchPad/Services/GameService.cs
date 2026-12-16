@@ -1,7 +1,4 @@
-﻿
-
-
-using LaunchPad.Helpers;
+﻿using LaunchPad.Helpers;
 using LaunchPad.Model;
 using System;
 using System.Collections.Generic;
@@ -37,6 +34,7 @@ namespace LaunchPad.Services
 			nameof(Game.LaunchBehaviorOverride),
 			nameof(Game.StartSteamFirst),
 			nameof(Game.GameModeIds),
+			nameof(Game.ExeConfirmed),
 		};
 
 		private readonly GameStorage _storage;
@@ -66,8 +64,12 @@ namespace LaunchPad.Services
 			_dispatcher = Application.Current.Dispatcher;
 
 			var loaded = _storage.LoadGames();
+			bool migrated = false;
 			foreach (var game in loaded)
 			{
+				// Még nincs feliratkozás, ezért ez nem kér mentést - azt lent egyben kérjük.
+				if (MarkConfirmedIfPlayed(game)) migrated = true;
+
 				SubscribeToGame(game);
 				Games.Add(game);
 			}
@@ -91,6 +93,26 @@ namespace LaunchPad.Services
 			_availabilityTimer.Start();
 
 			BackfillAddedDates();
+
+			if (migrated) RequestSave();
+		}
+
+		/// <summary>
+		/// Ha a játékhoz már van játékidő / session, az exe-je nyilvánvalóan működik: jóváhagyottnak vesszük,
+		/// így az első indításkori megerősítő ablak csak az igazán új játékoknál jön fel.
+		/// Igazat ad, ha változtatott valamit.
+		/// </summary>
+		public static bool MarkConfirmedIfPlayed(Game game)
+		{
+			if (game.ExeConfirmed) return false;
+
+			bool played = game.Sessions.Count > 0
+				|| game.ImportedPlaytimeSeconds > 0
+				|| game.ImportedLastPlayedUtc.HasValue;
+			if (!played) return false;
+
+			game.ExeConfirmed = true;
+			return true;
 		}
 
 		// -------------------------------------------------------------------
@@ -529,6 +551,9 @@ namespace LaunchPad.Services
 
 			game.Source = newExePath;
 
+			// A felhasználó most kifejezetten ezt az exe-t választotta: nem kell külön megerősíteni.
+			game.ExeConfirmed = true;
+
 			_settingsService.Save();
 			Save();
 		}
@@ -551,8 +576,13 @@ namespace LaunchPad.Services
 			// Importált adatban maradhat "nyitott" session; a monitor induláskor nem fut újra,
 			// ezért itt zárjuk le őket (a futó játékot a monitor a következő körben újra felveszi).
 			foreach (var game in incoming)
+			{
 				foreach (var session in game.Sessions)
 					session.IsOpen = false;
+
+				// Régi mentésben nincs ExeConfirmed: a már játszott játékok jóváhagyottnak számítanak.
+				MarkConfirmedIfPlayed(game);
+			}
 
 			foreach (var old in Games.ToList())
 				Games.Remove(old);
@@ -654,4 +684,3 @@ namespace LaunchPad.Services
 		}
 	}
 }
-

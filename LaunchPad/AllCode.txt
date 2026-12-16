@@ -123,6 +123,7 @@ namespace LaunchPad
 			services.AddSingleton<GameModeService>();
 			services.AddSingleton<GameLauncher>();
 			services.AddSingleton<NowPlayingViewModel>();
+			services.AddSingleton<UpdateService>();
 			services.AddSingleton<TrayService>();
 			services.AddTransient<HomeViewModel>();
 			services.AddTransient<LibraryViewModel>();
@@ -243,6 +244,9 @@ namespace LaunchPad
 
 			ShutdownMode = ShutdownMode.OnMainWindowClose;
 			_startupFinished = true;
+
+			// Frissítés-ellenőrzés a háttérben (csak a telepített verzióban csinál bármit, fejlesztés közben nem).
+			_serviceProvider.GetRequiredService<UpdateService>().StartAutoCheck();
 
 			// Csendes indításnál nem melegítünk elő: nem akarunk memóriát foglalni egy láthatatlan appnak.
 			if (!startHidden)
@@ -1377,7 +1381,6 @@ namespace LaunchPad.Helpers
 
 ===== LaunchPad.csproj =====
 
-
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -1388,6 +1391,8 @@ namespace LaunchPad.Helpers
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <StartupObject>LaunchPad.Program</StartupObject>
+    <Version>1.0.3</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -1407,6 +1412,7 @@ namespace LaunchPad.Helpers
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="H.NotifyIcon.Wpf" Version="2.3.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.10" />
+    <PackageReference Include="Velopack" Version="0.0.1298" />
   </ItemGroup>
 
   <ItemGroup>
@@ -1440,8 +1446,6 @@ namespace LaunchPad.Helpers
     <None Include="View\LeftMenu_NowPlaying_snippet.xaml" />
   </ItemGroup>
 </Project>
-
-
 
 
 ===== MainWindow.xaml =====
@@ -1623,6 +1627,9 @@ namespace LaunchPad.Model
 
 		/// <summary>Indításkor újraolvassa a launcherek (Steam, Epic, ...) könyvtárát.</summary>
 		public bool ScanOnStartup { get; set; } = true;
+
+		/// <summary>Háttérben ellenőrzi és letölti az új verziót (indításkor, majd 6 óránként).</summary>
+		public bool AutoCheckForUpdates { get; set; } = true;
 
 		/// <summary>Az első indításkori beállító ablak (téma, tray, Windows-indítás) már lement.</summary>
 		public bool InitialSetupCompleted { get; set; }
@@ -2275,6 +2282,145 @@ namespace LaunchPad.Model
 		};
 	}
 }
+
+
+===== Program.cs =====
+
+using System;
+using Velopack;
+
+namespace LaunchPad
+{
+	/// <summary>
+	/// Saját belépési pont (a csproj StartupObject-je erre mutat), mert a Velopack-nak
+	/// az app MINDEN más előtt kell futnia: ő kezeli a telepítő / frissítő / eltávolító hookokat.
+	/// </summary>
+	public static class Program
+	{
+		[STAThread]
+		public static void Main(string[] args)
+		{
+			// Telepítéskor, frissítéskor és eltávolításkor a Velopack itt elintézi a dolgát, és kilép.
+			// Normál indításnál azonnal visszatér. Ha letöltött, még fel nem rakott frissítés van, itt alkalmazza.
+			VelopackApp.Build().Run();
+
+			var app = new App();
+			app.InitializeComponent();
+			app.Run();
+		}
+	}
+}
+
+
+===== publish\Services\GameStorage.cs =====
+
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using LaunchPad.Model;
+
+namespace LaunchPad.Services
+{
+	public class GameStorage
+	{
+		private static readonly string DataFolder = Path.Combine(
+				Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+				"LaunchPad");
+		private static readonly string FilePath = Path.Combine(DataFolder, "Games.json");
+		private static readonly string BackupPath = Path.Combine(DataFolder, "Games.json.bak");
+		private static readonly string CorruptPath = Path.Combine(DataFolder, "Games.corrupt.json");
+
+		// Mentés közben soha ne olvashasson/írhasson két szál egyszerre.
+		private static readonly object FileLock = new();
+
+		private static readonly JsonSerializerOptions Options = new JsonSerializerOptions
+		{
+			WriteIndented = true,
+			PropertyNameCaseInsensitive = true
+		};
+
+		public string GamesFilePath => FilePath;
+		public string DataFolderPath => DataFolder;
+
+		/// <summary>Egy tetszőleges (pl. mentett backup) fájlból tölt be játékokat. Hibás fájlnál kivételt dob.</summary>
+		public List<Game> LoadGamesFrom(string path)
+		{
+			lock (FileLock)
+			{
+				return Parse(File.ReadAllText(path));
+			}
+		}
+
+		public List<Game> LoadGames()
+		{
+			lock (FileLock)
+			{
+				if (!File.Exists(FilePath))
+					return new List<Game>();
+
+				try
+				{
+					return Parse(File.ReadAllText(FilePath));
+				}
+				catch (Exception ex)
+				{
+					Debug.WriteLine($"[GameStorage] Games.json nem olvasható: {ex.Message}");
+
+					// A sérült fájlt NEM írjuk felül észrevétlenül: elmentjük egy mellé.
+					try { File.Copy(FilePath, CorruptPath, overwrite: true); } catch { }
+
+					// Az előző jó mentés (a File.Replace által készített .bak) a tartalék.
+					if (File.Exists(BackupPath))
+					{
+						try { return Parse(File.ReadAllText(BackupPath)); }
+						catch (Exception ex2)
+						{
+							Debug.WriteLine($"[GameStorage] A .bak sem olvasható: {ex2.Message}");
+						}
+					}
+
+					return new List<Game>();
+				}
+			}
+		}
+
+		private static List<Game> Parse(string json)
+		{
+			if (string.IsNullOrWhiteSpace(json))
+				return new List<Game>();
+
+			return JsonSerializer.Deserialize<List<Game>>(json, Options) ?? new List<Game>();
+		}
+
+		/// <summary>
+		/// A szerializálást a hívó szálon végzi (a GameService a UI szálról hívja, így a
+		/// Sessions listák közben nem módosulhatnak), az írás pedig atomi:
+		/// előbb temp fájl, aztán csere. Egy kilövés/áramszünet nem hagyhat félig írt Games.json-t.
+		/// </summary>
+		public void SaveGames(List<Game> games)
+		{
+			string json = JsonSerializer.Serialize(games, Options);
+
+			lock (FileLock)
+			{
+				Directory.CreateDirectory(DataFolder);
+
+				string tmp = FilePath + ".tmp";
+				File.WriteAllText(tmp, json);
+
+				if (File.Exists(FilePath))
+					File.Replace(tmp, FilePath, BackupPath, ignoreMetadataErrors: true);
+				else
+					File.Move(tmp, FilePath);
+			}
+		}
+	}
+}
+
+
 
 
 ===== Resources\SharedStyles.xaml =====
@@ -7224,9 +7370,9 @@ namespace LaunchPad.Services
 
 ===== Services\TrayService.cs =====
 
-
 using System;
 using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -7252,17 +7398,20 @@ namespace LaunchPad.Services
 	{
 		private readonly SettingsService _settings;
 		private readonly NowPlayingViewModel _nowPlaying;
+		private readonly UpdateService _updates;
 
 		private TaskbarIcon? _icon;
 		private System.Drawing.Icon? _trayIcon;
 		private ContextMenu? _menu;
 		private bool _refreshQueued;
 		private bool _disposed;
+		private UpdateState _lastUpdateState;
 
-		public TrayService(SettingsService settings, NowPlayingViewModel nowPlaying)
+		public TrayService(SettingsService settings, NowPlayingViewModel nowPlaying, UpdateService updates)
 		{
 			_settings = settings;
 			_nowPlaying = nowPlaying;
+			_updates = updates;
 		}
 
 		/// <summary>A UI szálról hívandó (App.StartAsync).</summary>
@@ -7303,6 +7452,7 @@ namespace LaunchPad.Services
 			_icon.ForceCreate(enablesEfficiencyMode: false);
 
 			_nowPlaying.RunningGames.CollectionChanged += OnListChanged;
+			_updates.PropertyChanged += OnUpdatesChanged;
 
 			Refresh();
 		}
@@ -7385,6 +7535,28 @@ namespace LaunchPad.Services
 
 		private void OnListChanged(object? sender, NotifyCollectionChangedEventArgs e) => QueueRefresh();
 
+		/// <summary>Az UpdateService állapota változott: csak akkor frissítjük a menüt, ha tényleg más lett az állapot.</summary>
+		private void OnUpdatesChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			var state = _updates.State;
+			if (state == _lastUpdateState) return;
+			_lastUpdateState = state;
+
+			QueueRefresh();
+
+			// Ha az ablak nem látszik (tray), egy buborék szól, hogy kész a frissítés.
+			if (state == UpdateState.ReadyToRestart && Application.Current.MainWindow is not { IsVisible: true })
+			{
+				try
+				{
+					_icon?.ShowNotification(
+						"LaunchPad update ready",
+						$"Version {_updates.LatestVersion} is downloaded. Right-click the tray icon and choose Restart to update, or it installs the next time you start LaunchPad.");
+				}
+				catch { /* a buborék csak extra */ }
+			}
+		}
+
 		private void QueueRefresh()
 		{
 			if (_refreshQueued || _disposed) return;
@@ -7406,6 +7578,8 @@ namespace LaunchPad.Services
 			_menu.Items.Clear();
 			_menu.Items.Add(CreateStatusHeader(running));
 			_menu.Items.Add(CreateSeparator());
+			if (_updates.State == UpdateState.ReadyToRestart)
+				_menu.Items.Add(CreateItem($"Restart to update to v{_updates.LatestVersion}", _updates.ApplyAndRestart));
 			_menu.Items.Add(CreateItem("Open LaunchPad", OpenMainWindow, bold: true));
 			_menu.Items.Add(CreateItem("Exit", ExitApplication));
 
@@ -7493,12 +7667,255 @@ namespace LaunchPad.Services
 			_disposed = true;
 
 			_nowPlaying.RunningGames.CollectionChanged -= OnListChanged;
+			_updates.PropertyChanged -= OnUpdatesChanged;
 
 			try { _icon?.Dispose(); } catch { }
 			_icon = null;
 
 			try { _trayIcon?.Dispose(); } catch { }
 			_trayIcon = null;
+		}
+	}
+}
+
+
+===== Services\UpdateService.cs =====
+
+using System;
+using System.Diagnostics;
+using System.Reflection;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using Velopack;
+using Velopack.Sources;
+
+namespace LaunchPad.Services
+{
+	public enum UpdateState
+	{
+		/// <summary>Telepített verzió, még nem ellenőriztünk.</summary>
+		Idle,
+		Checking,
+		UpToDate,
+		Downloading,
+		/// <summary>Letöltve: újraindításkor települ.</summary>
+		ReadyToRestart,
+		Failed,
+		/// <summary>Fejlesztői build (nem Setup.exe-ből telepítve): nincs mit frissíteni.</summary>
+		NotInstalled,
+		/// <summary>A GitHubRepoUrl még az alapértelmezett helyőrző.</summary>
+		NotConfigured
+	}
+
+	/// <summary>
+	/// Önfrissítés Velopackkal, GitHub Releases-ből. Csak a Setup.exe-vel telepített verzióban működik;
+	/// fejlesztés közben (Visual Studióból indítva) nem csinál semmit.
+	///
+	/// Menete: ellenőrzés -> letöltés a háttérben -> "ReadyToRestart". Az újraindítást a felhasználó kéri
+	/// (Settings / tray menü), így egy futó játék követését sosem szakítjuk meg váratlanul. Ha nem indítja újra,
+	/// a letöltött frissítés a következő indításkor települ.
+	/// Minden metódus a UI szálról hívandó (az állapot UI-ra kötött).
+	/// </summary>
+	public sealed class UpdateService : ObservableObject
+	{
+		// !!! ÁLLÍTSD ÁT a saját GitHub repód címére (a kiadásokat ide töltöd fel a vpk upload-dal).
+		public const string GitHubRepoUrl = "https://github.com/BaradicsAttila/Launchpad";
+
+		private const string PlaceholderMarker = "NEVED/REPO";
+
+		private static readonly TimeSpan FirstCheckDelay = TimeSpan.FromSeconds(20);
+		private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);
+
+		private readonly SettingsService _settings;
+		private readonly Dispatcher _dispatcher;
+		private readonly UpdateManager? _manager;
+
+		private UpdateInfo? _pending;
+		private bool _busy;
+		private bool _autoLoopStarted;
+
+		public static bool IsConfigured =>
+			!GitHubRepoUrl.Contains(PlaceholderMarker, StringComparison.OrdinalIgnoreCase);
+
+		public UpdateState State { get; private set; }
+
+		/// <summary>A legutóbb talált (letöltés alatt álló / kész) verzió.</summary>
+		public string? LatestVersion { get; private set; }
+
+		public int Progress { get; private set; }
+
+		public string? Error { get; private set; }
+
+		public UpdateService(SettingsService settings)
+		{
+			_settings = settings;
+			_dispatcher = Application.Current.Dispatcher;
+
+			if (IsConfigured)
+			{
+				try
+				{
+					_manager = new UpdateManager(new GithubSource(GitHubRepoUrl, null, false));
+				}
+				catch (Exception ex)
+				{
+					Debug.WriteLine($"[UpdateService] UpdateManager létrehozása sikertelen: {ex.Message}");
+				}
+			}
+
+			State = !IsConfigured ? UpdateState.NotConfigured
+				: _manager?.IsInstalled == true ? UpdateState.Idle
+				: UpdateState.NotInstalled;
+		}
+
+		/// <summary>A telepített verzió száma (fejlesztés közben az assembly verziója).</summary>
+		public string CurrentVersionText
+		{
+			get
+			{
+				try
+				{
+					if (_manager?.IsInstalled == true && _manager.CurrentVersion != null)
+						return _manager.CurrentVersion.ToString();
+				}
+				catch { }
+
+				return Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
+			}
+		}
+
+		public string StatusText => State switch
+		{
+			UpdateState.NotConfigured => "The update source is not set up yet.",
+			UpdateState.NotInstalled => "Updates only work in the installed version (Setup.exe), not in a development build.",
+			UpdateState.Checking => "Checking for updates...",
+			UpdateState.UpToDate => "You are on the latest version.",
+			UpdateState.Downloading => $"Downloading v{LatestVersion}... {Progress}%",
+			UpdateState.ReadyToRestart => $"v{LatestVersion} is ready. Restart to finish updating, or it installs the next time you start LaunchPad.",
+			UpdateState.Failed => $"Could not check for updates: {Error}",
+			_ => "Press the button to look for a new version.",
+		};
+
+		// -------------------------------------------------------------------
+		// ELLENŐRZÉS + LETÖLTÉS
+		// -------------------------------------------------------------------
+
+		/// <summary>Megnézi, van-e új verzió, és ha igen, le is tölti (a UI szálról hívandó).</summary>
+		public async Task CheckAsync()
+		{
+			if (_busy || _manager == null) return;
+			if (State is UpdateState.NotInstalled or UpdateState.NotConfigured or UpdateState.ReadyToRestart) return;
+
+			_busy = true;
+			try
+			{
+				Set(UpdateState.Checking);
+
+				var update = await _manager.CheckForUpdatesAsync();
+				if (update == null)
+				{
+					_pending = null;
+					Set(UpdateState.UpToDate);
+					return;
+				}
+
+				string version = update.TargetFullRelease.Version.ToString();
+				Set(UpdateState.Downloading, version, 0);
+
+				int lastReported = -1;
+				await _manager.DownloadUpdatesAsync(update, percent =>
+				{
+					// Háttérszálról jön: a UI szálra tesszük, és csak akkor, ha tényleg változott a százalék.
+					if (percent == lastReported) return;
+					lastReported = percent;
+
+					_dispatcher.BeginInvoke(new Action(() =>
+					{
+						if (State == UpdateState.Downloading)
+							Set(UpdateState.Downloading, version, percent);
+					}));
+				});
+
+				_pending = update;
+				Set(UpdateState.ReadyToRestart, version, 100);
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"[UpdateService] Frissítés hiba: {ex.Message}");
+				Set(UpdateState.Failed, error: ex.Message);
+			}
+			finally
+			{
+				_busy = false;
+			}
+		}
+
+		/// <summary>Indításkor kis késleltetéssel, majd néhány óránként ellenőriz (ha a Settingsben be van kapcsolva).</summary>
+		public void StartAutoCheck()
+		{
+			if (_autoLoopStarted) return;
+			_autoLoopStarted = true;
+
+			_ = AutoCheckLoopAsync();
+		}
+
+		private async Task AutoCheckLoopAsync()
+		{
+			try
+			{
+				await Task.Delay(FirstCheckDelay);
+
+				while (!App.IsExiting)
+				{
+					if (_settings.Current.AutoCheckForUpdates)
+						await CheckAsync();
+
+					await Task.Delay(CheckInterval);
+				}
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"[UpdateService] Automatikus ellenőrzés leállt: {ex.Message}");
+			}
+		}
+
+		// -------------------------------------------------------------------
+		// ALKALMAZÁS
+		// -------------------------------------------------------------------
+
+		/// <summary>
+		/// Kilép az appból, a frissítő felrakja az új verziót, majd újraindítja az appot.
+		/// Rendes kilépés (nem Environment.Exit): az OnExit elmenti a játékokat és a futó sessionöket.
+		/// </summary>
+		public void ApplyAndRestart()
+		{
+			if (State != UpdateState.ReadyToRestart || _manager == null || _pending == null) return;
+
+			try
+			{
+				// A frissítő megvárja, amíg ez a processz kilép (silent: true, restart: true).
+				_manager.WaitExitThenApplyUpdates(_pending.TargetFullRelease, true, true);
+			}
+			catch (Exception ex)
+			{
+				Debug.WriteLine($"[UpdateService] Alkalmazás hiba: {ex.Message}");
+				Set(UpdateState.Failed, error: ex.Message);
+				return;
+			}
+
+			(Application.Current as App)?.ExitApplication();
+		}
+
+		private void Set(UpdateState state, string? version = null, int progress = 0, string? error = null)
+		{
+			State = state;
+			LatestVersion = version ?? LatestVersion;
+			Progress = progress;
+			Error = error;
+
+			OnPropertyChanged(string.Empty);
 		}
 	}
 }
@@ -14330,6 +14747,48 @@ namespace LaunchPad.View
 				</StackPanel>
 			</Border>
 
+			<!-- ============================ UPDATES ============================ -->
+			<Border Style="{StaticResource AppCard}">
+				<StackPanel>
+					<TextBlock Text="Updates" Style="{StaticResource SectionTitle}"/>
+					<TextBlock Text="LaunchPad downloads new versions in the background. Your games, playtime and settings are kept."
+										 Style="{StaticResource SectionDesc}"/>
+
+					<Border Style="{StaticResource SettingRow}">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<StackPanel Margin="0,0,16,0">
+								<TextBlock Text="Software update" Style="{StaticResource RowTitle}"/>
+								<TextBlock Text="{Binding UpdateStatusText}" Style="{StaticResource RowDesc}"/>
+							</StackPanel>
+							<Button Grid.Column="1" Style="{StaticResource AppOutlineButton}"
+											Content="{Binding UpdateButtonText}"
+											VerticalAlignment="Center"
+											Command="{Binding UpdateActionCommand}"/>
+						</Grid>
+					</Border>
+
+					<Border Style="{StaticResource SettingRow}">
+						<Grid>
+							<Grid.ColumnDefinitions>
+								<ColumnDefinition Width="*"/>
+								<ColumnDefinition Width="Auto"/>
+							</Grid.ColumnDefinitions>
+							<StackPanel Margin="0,0,16,0">
+								<TextBlock Text="Check for updates automatically" Style="{StaticResource RowTitle}"/>
+								<TextBlock Text="Looks for a new version shortly after LaunchPad starts, then every few hours. A downloaded update is installed when you restart."
+													 Style="{StaticResource RowDesc}"/>
+							</StackPanel>
+							<CheckBox Grid.Column="1" Style="{StaticResource AppToggleSwitch}" VerticalAlignment="Center"
+												IsChecked="{Binding AutoCheckForUpdates}"/>
+						</Grid>
+					</Border>
+				</StackPanel>
+			</Border>
+
 			<!-- ============================ ABOUT ============================ -->
 			<Border Style="{StaticResource AppCard}">
 				<StackPanel Margin="0,0,0,12">
@@ -16916,6 +17375,7 @@ namespace LaunchPad.ViewModel
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -16959,6 +17419,7 @@ namespace LaunchPad.ViewModel
 		private readonly GameService _gameService;
 		private readonly GameStorage _storage;
 		private readonly GameInstallWatcher _installWatcher;
+		private readonly UpdateService _updates;
 
 		public ThemePickerViewModel ThemePicker { get; }
 		public ObservableCollection<FontOption> FontChoices { get; } = new();
@@ -16968,12 +17429,14 @@ namespace LaunchPad.ViewModel
 			SettingsService settingsService,
 			GameService gameService,
 			GameStorage storage,
-			GameInstallWatcher installWatcher)
+			GameInstallWatcher installWatcher,
+			UpdateService updates)
 		{
 			_settings = settingsService;
 			_gameService = gameService;
 			_storage = storage;
 			_installWatcher = installWatcher;
+			_updates = updates;
 
 			ThemePicker = new ThemePickerViewModel(settingsService);
 
@@ -16981,6 +17444,8 @@ namespace LaunchPad.ViewModel
 			ReloadFolders();
 			CustomGameFolders.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasNoFolders));
 			BuildGameModes();
+			// Gyenge feliratkozás: a Settings nézet minden megnyitáskor új VM-et kap, ez így nem tartja életben a régieket.
+			PropertyChangedEventManager.AddHandler(_updates, OnUpdatesChanged, string.Empty);
 		}
 
 		private AppSettings S => _settings.Current;
@@ -17400,9 +17865,57 @@ namespace LaunchPad.ViewModel
 		// -------------------------------------------------------------------
 
 		public string VersionText =>
-			$"LaunchPad v{Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0"}";
+			$"LaunchPad v{_updates.CurrentVersionText}";
 
 		public string DataFolderPath => _storage.DataFolderPath;
+
+		// -------------------------------------------------------------------
+		// FRISSÍTÉSEK
+		// -------------------------------------------------------------------
+
+		public bool AutoCheckForUpdates
+		{
+			get => S.AutoCheckForUpdates;
+			set
+			{
+				if (S.AutoCheckForUpdates == value) return;
+				S.AutoCheckForUpdates = value;
+				_settings.Save();
+				OnPropertyChanged();
+			}
+		}
+
+		public string UpdateStatusText => _updates.StatusText;
+
+		public string UpdateButtonText => _updates.State switch
+		{
+			UpdateState.ReadyToRestart => "Restart & update",
+			UpdateState.Checking => "Checking...",
+			UpdateState.Downloading => "Downloading...",
+			_ => "Check for updates",
+		};
+
+		private bool CanRunUpdateAction() => _updates.State is not
+			(UpdateState.Checking or UpdateState.Downloading or UpdateState.NotInstalled or UpdateState.NotConfigured);
+
+		[RelayCommand(CanExecute = nameof(CanRunUpdateAction))]
+		private async Task UpdateAction()
+		{
+			if (_updates.State == UpdateState.ReadyToRestart)
+			{
+				_updates.ApplyAndRestart();
+				return;
+			}
+
+			await _updates.CheckAsync();
+		}
+
+		private void OnUpdatesChanged(object? sender, PropertyChangedEventArgs e)
+		{
+			OnPropertyChanged(nameof(UpdateStatusText));
+			OnPropertyChanged(nameof(UpdateButtonText));
+			UpdateActionCommand.NotifyCanExecuteChanged();
+		}
 
 		private static bool Confirm(string text) =>
 			MessageBox.Show(Application.Current.MainWindow, text, "LaunchPad",
